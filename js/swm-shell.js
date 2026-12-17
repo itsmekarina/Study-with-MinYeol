@@ -14,10 +14,12 @@
     {
       title: 'LANGUAGE LEARNING',
       items: [
-        { view: 'library',   label: 'Kho từ vựng',    icon: 'vocab' },
-        { view: 'reading',   label: 'IELTS Reading',  icon: 'journal' },
-        { view: 'review',    label: 'Flashcard',      icon: 'layers', badgeId: 'dueBadge' },
-        { view: 'dictation', label: 'Dictation',      icon: 'headphones' },
+        { view: 'library',   label: 'Kho từ vựng',      icon: 'vocab' },
+        { view: 'reading',   label: 'IELTS Reading',    icon: 'journal', pmode: 'reading' },
+        { view: 'reading',   label: 'IELTS Listening',  icon: 'headphones', pmode: 'listening' },
+        { view: 'reading',   label: 'Dictation Center', icon: 'headphones', pmode: 'dictation' },
+        { view: 'review',    label: 'Flashcard',        icon: 'layers', badgeId: 'dueBadge' },
+        { view: 'dictation', label: 'YouTube Dictation',icon: 'headphones' },
         { view: 'tracker',   label: 'IELTS Tracker',  icon: 'chart' },
         { view: 'lessons',   label: 'English · IELTS', icon: 'grad' },
         { view: 'chinese',   label: 'Chinese · HSK',  icon: 'languages' },
@@ -97,7 +99,7 @@
     nav.innerHTML = NAV_GROUPS.map(g => `
       <div class="nav-group">${g.title}</div>
       ${g.items.map(it => `
-        <button type="button" data-view="${it.view}" title="${it.label}">
+        <button type="button" data-view="${it.view}" ${it.pmode ? `data-pmode="${it.pmode}"` : ''} title="${it.label}">
           <i>${SWM.icon(it.icon, 17)}</i>
           <span>${it.label}</span>
           ${it.badgeId ? `<span class="pill" id="${it.badgeId}">${it.badgeId === 'dueBadge' ? dueText : ''}</span>` : ''}
@@ -131,46 +133,108 @@
   const moreSheet = document.createElement('div');
   moreSheet.className = 'more-sheet-backdrop hidden';
   moreSheet.id = 'moreSheet';
-  const moreItems = [
-    { view: 'reading',    label: 'IELTS Reading',       icon: 'journal' },
-    { view: 'tracker',    label: 'IELTS Tracker',       icon: 'grad' },
-    { view: 'tracker',    label: 'IELTS Question Bank', icon: 'grad', bank: true },
-    { view: 'dictation',  label: 'Dictation',           icon: 'headphones' },
-    { view: 'notebook',   label: 'Knowledge Base',      icon: 'vocab' },
-    { view: 'planner',    label: 'Study Planner',       icon: 'calendar' },
-    { view: 'review',     label: 'Flashcards',          icon: 'layers' },
-    { view: 'statistics', label: 'Statistics',          icon: 'chart' },
-    { view: 'balance',    label: 'Learning Balance',    icon: 'radar' },
-    { view: 'settings',   label: 'Settings',            icon: 'settings' },
-    { view: 'settings',   label: 'PWA / iPhone App',    icon: 'settings', pwa: true },
-    { view: 'inbox',      label: 'Hộp thư',             icon: 'inbox' },
-    { view: 'lessons',    label: 'IELTS Lessons',       icon: 'grad' },
-    { view: 'chinese',    label: 'Chinese HSK',         icon: 'languages' },
-    { view: 'journal',    label: 'Study Journal',       icon: 'journal' },
-    { view: 'explore',    label: 'Khám phá',            icon: 'compass' }
+
+  const moreGroups = [
+    {
+      id: 'ielts',
+      title: '🎯 LUYỆN IELTS',
+      open: true,
+      items: [
+        { view: 'reading',   label: 'IELTS Reading',       icon: 'journal',    pmode: 'reading' },
+        { view: 'reading',   label: 'IELTS Listening',     icon: 'headphones', pmode: 'listening' },
+        { view: 'reading',   label: 'Dictation Center',    icon: 'headphones', pmode: 'dictation' },
+        { view: 'tracker',   label: 'IELTS Tracker',       icon: 'grad' },
+        { view: 'tracker',   label: 'IELTS Question Bank', icon: 'grad',       bank: true },
+        { view: 'lessons',   label: 'IELTS Lessons',       icon: 'grad' },
+        { view: 'dictation', label: 'YouTube Dictation',   icon: 'headphones' }
+      ]
+    },
+    {
+      id: 'study',
+      title: '📚 KHO HỌC TẬP',
+      open: false,
+      items: [
+        { view: 'notebook',  label: 'Knowledge Base',      icon: 'vocab' },
+        { view: 'review',    label: 'Flashcards',          icon: 'layers' },
+        { view: 'chinese',   label: 'Chinese HSK',         icon: 'languages' },
+        { view: 'journal',   label: 'Study Journal',       icon: 'journal' },
+        { view: 'explore',   label: 'Khám phá',            icon: 'compass' }
+      ]
+    },
+    {
+      id: 'manage',
+      title: '📊 QUẢN LÝ HỌC TẬP',
+      open: false,
+      items: [
+        { view: 'planner',    label: 'Study Planner',      icon: 'calendar' },
+        { view: 'statistics', label: 'Statistics',         icon: 'chart' },
+        { view: 'balance',    label: 'Learning Balance',   icon: 'radar' }
+      ]
+    },
+    {
+      id: 'system',
+      title: '⚙️ HỆ THỐNG',
+      open: false,
+      items: [
+        { view: 'settings',   label: 'Settings',           icon: 'settings' },
+        { view: 'settings',   label: 'PWA / iPhone App',   icon: 'settings', pwa: true },
+        { view: 'inbox',      label: 'Hộp thư',            icon: 'inbox' }
+      ]
+    }
   ];
+
   moreSheet.innerHTML = `
-    <div class="more-sheet">
-      <div class="panel-head">
-        <h3>StudywithMinYeol ♡</h3>
+    <div class="more-sheet more-sheet-v29">
+      <div class="panel-head" style="margin-bottom:8px">
+        <div class="row" style="gap:8px;align-items:center">
+          <img src="./icon.svg" alt="StudywithMinYeol" width="22" height="22" style="border-radius:6px">
+          <h3 style="margin:0">StudywithMinYeol ♡</h3>
+        </div>
         <button type="button" class="icon" id="mMoreClose" aria-label="Đóng">✕</button>
       </div>
-      <div class="more-grid">
-        ${moreItems.map(it => `
-          <button type="button" class="more-tile" data-view="${it.view}" ${it.bank ? 'data-open-bank="1"' : ''} ${it.pwa ? 'data-open-pwa="1"' : ''}>
-            ${SWM.icon(it.icon, 20)}<span>${it.label}</span>
-          </button>
+      <input id="mMoreSearch" type="search" placeholder="🔍 Tìm nhanh chức năng..." style="margin-bottom:10px">
+      <div class="more-groups" id="mMoreGroups">
+        ${moreGroups.map(g => `
+          <details class="more-acc" data-mgroup="${g.id}" ${g.open ? 'open' : ''}>
+            <summary class="more-acc-head">${g.title} <span class="more-acc-cnt">${g.items.length}</span></summary>
+            <div class="more-list">
+              ${g.items.map(it => `
+                <button type="button" class="more-list-item" data-view="${it.view}" data-mlabel="${it.label.toLowerCase()}" ${it.pmode ? `data-pmode="${it.pmode}"` : ''} ${it.bank ? 'data-open-bank="1"' : ''} ${it.pwa ? 'data-open-pwa="1"' : ''}>
+                  <i>${SWM.icon(it.icon, 17)}</i>
+                  <span>${it.label}</span>
+                  <span class="more-arrow">›</span>
+                </button>
+              `).join('')}
+            </div>
+          </details>
         `).join('')}
       </div>
-      <div class="nav-theme-box" style="margin-top:14px">
-        <div class="nav-theme-title"><span>🎨 Màu 12 tháng</span></div>
-        <div class="month-dots" style="grid-template-columns:repeat(6,1fr)">
+      <details class="more-acc" style="margin-top:8px">
+        <summary class="more-acc-head">🎨 Màu 12 tháng</summary>
+        <div class="month-dots" style="grid-template-columns:repeat(6,1fr);padding:8px 4px 2px">
           ${SWM.MONTHS.map(m => `<button type="button" class="month-dot" data-month="${m.m}" style="background:${m.color}">${m.m}</button>`).join('')}
         </div>
-      </div>
+      </details>
     </div>
   `;
   document.body.appendChild(moreSheet);
+
+  const mMoreSearch = moreSheet.querySelector('#mMoreSearch');
+  if (mMoreSearch) {
+    mMoreSearch.addEventListener('input', () => {
+      const q = mMoreSearch.value.trim().toLowerCase();
+      moreSheet.querySelectorAll('.more-acc[data-mgroup]').forEach(acc => {
+        let vis = 0;
+        acc.querySelectorAll('.more-list-item').forEach(btn => {
+          const match = !q || (btn.dataset.mlabel || '').includes(q);
+          btn.style.display = match ? '' : 'none';
+          if (match) vis++;
+        });
+        acc.style.display = vis ? '' : 'none';
+        if (q && vis) acc.open = true;
+      });
+    });
+  }
 
   const closeMore = () => moreSheet.classList.add('hidden');
   document.getElementById('mMoreBtn').onclick = () => moreSheet.classList.remove('hidden');
@@ -196,7 +260,9 @@
     const vb = e.target.closest('[data-view]');
     if (vb && (vb.closest('#nav') || vb.closest('#mobileNav') || vb.closest('#moreSheet') || vb.dataset.swmNav)) {
       closeMore();
-      if (vb.dataset.openBank && window.SWMTracker) {
+      if (vb.dataset.pmode && window.SWM_IELTS_PRACTICE) {
+        SWM_IELTS_PRACTICE.openMode(vb.dataset.pmode);
+      } else if (vb.dataset.openBank && window.SWMTracker) {
         SWMTracker.openBank();
       } else if (vb.dataset.openPwa) {
         setView('settings');

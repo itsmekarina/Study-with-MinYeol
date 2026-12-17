@@ -1185,3 +1185,21 @@ header .brand{user-select:none;-webkit-user-select:none;cursor:pointer}
   .swm-rd-canvas{padding:14px}
   .swm-rd-dlg input,.swm-rd-dlg select,.swm-rd-dlg textarea{font-size:16px}
 }
+
+
+/* ===== v29: Unified IELTS Practice Workspace + Grouped Accordion More Menu ===== */
+.swm-practice-switcher{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;background:#FFF9F7;border:1px solid var(--swm-border);border-radius:16px;padding:8px 10px}
+.dict-extra{background:#EFE3FA;color:#5B258F;text-decoration:line-through;padding:1px 4px;border-radius:4px;margin:0 2px}
+
+.more-sheet-v29{max-height:82vh;overflow-y:auto;overflow-x:hidden;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px))}
+.more-groups{display:flex;flex-direction:column;gap:8px}
+.more-acc{background:#FFFDFB;border:1px solid var(--swm-border);border-radius:14px;padding:4px 10px}
+.more-acc[open]{background:#FFF9F7}
+.more-acc-head{list-style:none;display:flex;align-items:center;justify-content:space-between;padding:8px 2px;font-size:12.5px;font-weight:800;letter-spacing:.03em;color:var(--accent,#A52A42);cursor:pointer;user-select:none}
+.more-acc-head::-webkit-details-marker{display:none}
+.more-acc-cnt{background:var(--accent-soft,#FCEBED);color:var(--accent,#A52A42);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
+.more-list{display:flex;flex-direction:column;gap:4px;padding:2px 0 8px}
+.more-list-item{display:flex;align-items:center;gap:10px;width:100%;background:#fff;color:var(--swm-ink);border:1px solid var(--swm-border);border-radius:11px;padding:9px 11px;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
+.more-list-item:hover,.more-list-item:active{background:var(--accent-tint,#FFF4F6);border-color:var(--accent,#A52A42)}
+.more-list-item i{display:inline-flex;color:var(--accent,#A52A42);flex-shrink:0}
+.more-list-item .more-arrow{margin-left:auto;opacity:.45;font-size:16px;font-weight:700}

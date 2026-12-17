@@ -15,7 +15,7 @@
     'spmKL', 'spmLNotes', 'spmTheme',
     // StudywithMinYeol Knowledge Base, Blog, Structures, Confusing Words, Reading Workspace, Planner, Dictation, IELTS Tracker, Chinese, Journal, Settings
     'swmNotesV1', 'swmBlogsV1', 'swmStructuresV1', 'swmConfusingV1',
-    'swmReadingsV1', 'swmReadingVocabV1', 'swmReadingPracticeV1',
+    'swmReadingsV1', 'swmReadingVocabV1', 'swmReadingPracticeV1', 'swmListeningV1',
     'swmHabitsV1', 'swmHabitLogsV1', 'swmGoalsV1', 'swmSessionsV1',
     'swmDictationV1', 'swmIeltsTestsV1', 'swmQuestionBankV1',
     'swmJournalV1', 'swmBalanceV1', 'swmChineseV1', 'swmLangsV1',

@@ -14,6 +14,7 @@
   const FB_MIGRATED_KEY = 'swmFirebaseMigratedV1';
   const FB_PENDING_KEY = 'swmFbPendingStoresV1';
   const FB_LAST_FULL_KEY = 'swmFbLastFullSyncV1';
+  const FB_CREATED_AT_KEY = 'swmFbCreatedAtV1';
   const TOMBSTONE_KEY = 'swmTombstonesV1';
   const DEVICE_KEY = 'swmDeviceIdV1';
   const CONFLICT_KEY = 'swmConflictsV1';
@@ -38,6 +39,7 @@
     swmDictationV1:   'dictation',
     swmIeltsTestsV1:  'ielts',
     swmQuestionBankV1:'ielts',
+    swmListeningV1:   'ielts',
     swmJournalV1:     'journal',
     swmLangsV1:       'languages',
     spmEventsV1:      'legacy',
@@ -112,6 +114,48 @@
     const tb = safeParse(rawGetItem.call(localStorage, TOMBSTONE_KEY), {});
     tb[`${storeKey}:${recId}`] = deletedAtIso || new Date().toISOString();
     rawSetItem.call(localStorage, TOMBSTONE_KEY, JSON.stringify(tb));
+  }
+  function isValidIso(val) {
+    return typeof val === 'string' && val.trim().length >= 1 && val.trim().length <= 64 && Number.isFinite(Date.parse(val));
+  }
+  function getCreatedAtMap() { return safeParse(rawGetItem.call(localStorage, FB_CREATED_AT_KEY), {}); }
+  function setKnownCreatedAt(storeKey, recId, iso) {
+    if (!isValidIso(iso)) return;
+    const map = getCreatedAtMap();
+    const k = `${storeKey}:${recId}`;
+    if (map[k] !== iso) {
+      map[k] = iso;
+      rawSetItem.call(localStorage, FB_CREATED_AT_KEY, JSON.stringify(map));
+    }
+  }
+  function clearKnownCreatedAt(storeKey, recId) {
+    const map = getCreatedAtMap();
+    const k = `${storeKey}:${recId}`;
+    if (k in map) {
+      delete map[k];
+      rawSetItem.call(localStorage, FB_CREATED_AT_KEY, JSON.stringify(map));
+    }
+  }
+  // Authoritative createdAt resolution:
+  // 1) Existing Firestore createdAt (cached in swmFbCreatedAtV1) -> immutable on active updates
+  // 2) Valid rec.createdAt
+  // 3) Valid rec.at (legacy stores like spmEventsV1, spmKL)
+  // 4) Generate nowIso once and stamp back into the local record before syncing (never a fake fixed date)
+  function resolveRecordCreatedAt(storeKey, rec, nowIso) {
+    const idStr = String(rec.id);
+    const known = getCreatedAtMap()[`${storeKey}:${idStr}`];
+    let resolved = '';
+    if (isValidIso(known)) resolved = known;
+    else if (isValidIso(rec.createdAt)) resolved = String(rec.createdAt).trim();
+    else if (isValidIso(rec.at)) resolved = String(rec.at).trim();
+    else resolved = nowIso;
+
+    let mutatedLocal = false;
+    if (rec.createdAt !== resolved) {
+      rec.createdAt = resolved;
+      mutatedLocal = true;
+    }
+    return { createdAt: resolved, mutatedLocal };
   }
   function scheduleRetry() {
     if (retryTimer) return;
@@ -319,6 +363,7 @@
             if (rd.deleted) {
               const tDel = Date.parse(rd.deletedAt || rd.updatedAt || 0) || 0;
               recordLocalTombstone(storeKey, recId, rd.deletedAt || rd.updatedAt);
+              clearKnownCreatedAt(storeKey, recId);
               if (cur && tDel >= tLoc) {
                 localMap.delete(recId);
                 delete lastRecordHash[`${storeKey}:${recId}`];
@@ -327,6 +372,10 @@
               return;
             }
             if (!payload) return;
+            if (isValidIso(rd.createdAt)) {
+              setKnownCreatedAt(storeKey, recId, rd.createdAt);
+              if (!isValidIso(payload.createdAt)) payload.createdAt = rd.createdAt;
+            }
 
             const curJson = cur ? JSON.stringify(cur) : '';
             const remJson = JSON.stringify(payload);
@@ -451,16 +500,25 @@
 
     const currentIds = new Set();
     const ops = [];
+    let localArrStamped = false;
     arr.forEach(r => {
       if (!r || !r.id) return;
       const idStr = String(r.id);
       currentIds.add(idStr);
       const hKey = `${storeKey}:${idStr}`;
-      const json = JSON.stringify(r);
-      if (lastRecordHash[hKey] !== json) {
-        ops.push({ type: 'upsert', id: idStr, data: r, hKey, json });
+      const preJson = JSON.stringify(r);
+      if (lastRecordHash[hKey] !== preJson) {
+        const { createdAt, mutatedLocal } = resolveRecordCreatedAt(storeKey, r, nowIso);
+        if (mutatedLocal) localArrStamped = true;
+        const json = mutatedLocal ? JSON.stringify(r) : preJson;
+        ops.push({ type: 'upsert', id: idStr, data: r, createdAt, hKey, json });
       }
     });
+
+    if (localArrStamped) {
+      // Persist newly stamped createdAt back to localStorage BEFORE syncing (via rawSetItem to avoid re-triggering debounce)
+      rawSetItem.call(localStorage, storeKey, JSON.stringify(arr));
+    }
 
     Object.keys(lastRecordHash).forEach(hKey => {
       if (hKey.startsWith(storeKey + ':')) {
@@ -489,20 +547,22 @@
           } else {
             batch.set(ref, {
               id: dId, storeKey, data: op.data,
-              createdAt: String(op.data.createdAt || nowIso),
+              createdAt: op.createdAt,
               updatedAt: String(op.data.updatedAt || nowIso),
               deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
             }, { merge: true });
           }
         });
         await batch.commit();
-        // Only update lastRecordHash AFTER commit succeeds so failed writes are always retried!
+        // Only update lastRecordHash & known createdAt AFTER commit succeeds so failed writes are always retried!
         chunk.forEach(op => {
           if (op.type === 'delete') {
             delete lastRecordHash[op.hKey];
+            clearKnownCreatedAt(storeKey, op.id);
             recordLocalTombstone(storeKey, op.id, nowIso);
           } else {
             lastRecordHash[op.hKey] = op.json;
+            setKnownCreatedAt(storeKey, op.id, op.createdAt);
           }
         });
       }
@@ -577,21 +637,32 @@
         const arr = safeParse(rawGetItem.call(localStorage, storeKey), []);
         if (!Array.isArray(arr) || !arr.length) continue;
         const valid = arr.filter(r => r && r.id);
-        for (let i = 0; i < valid.length; i += 350) {
+        let storeStamped = false;
+        const resolvedList = valid.map(r => {
+          const { createdAt, mutatedLocal } = resolveRecordCreatedAt(storeKey, r, nowIso);
+          if (mutatedLocal) storeStamped = true;
+          return { r, createdAt };
+        });
+        if (storeStamped) rawSetItem.call(localStorage, storeKey, JSON.stringify(arr));
+        for (let i = 0; i < resolvedList.length; i += 350) {
+          const slice = resolvedList.slice(i, i + 350);
           const batch = m.writeBatch(fbDb);
-          valid.slice(i, i + 350).forEach(r => {
+          slice.forEach(({ r, createdAt }) => {
             const dId = docSafeId(storeKey, r.id);
             const ref = m.doc(fbDb, 'users', uid, colName, dId);
             batch.set(ref, {
               id: dId, storeKey, data: r,
-              createdAt: String(r.createdAt || nowIso),
+              createdAt,
               updatedAt: String(r.updatedAt || nowIso),
               deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
             }, { merge: true });
-            lastRecordHash[`${storeKey}:${r.id}`] = JSON.stringify(r);
           });
           await batch.commit();
-          uploaded += valid.slice(i, i + 350).length;
+          slice.forEach(({ r, createdAt }) => {
+            lastRecordHash[`${storeKey}:${r.id}`] = JSON.stringify(r);
+            setKnownCreatedAt(storeKey, r.id, createdAt);
+          });
+          uploaded += slice.length;
         }
         setCursor(colName, nowIso);
       }
@@ -871,5 +942,12 @@
   }
 
   initFirebase();
-  window.SWMFirebase = { initFirebase, openAdminModal, migrateAllLocalToFirestore, countLocalRecords, getUser: () => currentUser };
+  window.SWMFirebase = {
+    initFirebase,
+    openAdminModal,
+    migrateAllLocalToFirestore,
+    countLocalRecords,
+    getUser: () => currentUser,
+    resolveRecordCreatedAt
+  };
 })();

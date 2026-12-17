@@ -880,7 +880,8 @@
     const tabBtn = e.target.closest('[data-dtab]');
     if (tabBtn) {
       if (tabBtn.dataset.dtab === 'reading-dict') {
-        if (window.SWM_READING) window.SWM_READING.openPassageForDictation();
+        if (window.SWM_IELTS_PRACTICE) window.SWM_IELTS_PRACTICE.openMode('dictation');
+        else if (window.SWM_READING) window.SWM_READING.openPassageForDictation();
         return;
       }
       dictTab = tabBtn.dataset.dtab; renderDictation(); return;
