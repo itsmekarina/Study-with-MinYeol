@@ -130,6 +130,20 @@
   `;
   document.body.appendChild(mobileNav);
 
+  // Back-to-Top floating button for long pages on mobile & desktop
+  const backTopBtn = document.createElement('button');
+  backTopBtn.id = 'swmBackTopBtn';
+  backTopBtn.type = 'button';
+  backTopBtn.className = 'swm-back-top hidden';
+  backTopBtn.setAttribute('aria-label', 'Lên đầu trang');
+  backTopBtn.title = 'Lên đầu trang';
+  backTopBtn.textContent = '↑';
+  backTopBtn.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.body.appendChild(backTopBtn);
+  window.addEventListener('scroll', () => {
+    backTopBtn.classList.toggle('hidden', window.scrollY < 360);
+  }, { passive: true });
+
   const moreSheet = document.createElement('div');
   moreSheet.className = 'more-sheet-backdrop hidden';
   moreSheet.id = 'moreSheet';

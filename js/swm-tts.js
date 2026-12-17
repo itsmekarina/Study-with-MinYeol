@@ -1,22 +1,23 @@
-/* ===== StudywithMinYeol: News Presenter TTS Engine, Prosody Pacing & Dictionary Normalizer =====
- * 100% Free browser/device Web Speech API (zero paid TTS APIs, zero billing, works offline).
- * Honest technical note: Standard browser Web Speech API does not natively execute raw <speak> SSML.
- * Instead, this engine delivers News Presenter broadcast cadence by:
- *   1. Selecting the highest-ranked Neural / Natural / Enhanced / Siri voice on the device (US/UK, Male/Female).
- *   2. Splitting passages cleanly into paragraphs and sentences (never mid-sentence).
- *   3. Applying natural broadcast sentence & paragraph timed pauses (Short / Normal / Long) and subtle rate/pitch phrasing.
- *   4. Normalizing dictionary symbols (sb, sth, + N, + V-ing, to V) ONLY in spoken output — never mutating stored text.
+/* ===== StudywithMinYeol sm-v32: Mobile-Reliable Shared TTS Engine (iOS Safari, iPhone PWA, Android & Desktop) =====
+ * Fixes for iOS Safari / iPhone PWA / Android Chrome:
+ *   1. Synchronous speechSynthesis.speak() directly inside user tap call stack (never deferred behind await/setTimeout).
+ *   2. Conditional speechSynthesis.cancel() ONLY when speaking/pending (prevents iOS first-tap utterance drop!).
+ *   3. Strong module-level reference `currentUtterance` (prevents iOS/Android GC mid-utterance cutoffs).
+ *   4. Automatic fallback to OS default voice if a preferred/online voice errors or getVoices() is initially empty.
+ *   5. Strips IPA /.../ and Vietnamese explanations from English pronunciation so English never reads Vietnamese.
+ *   6. Full Play, Pause, Resume, Stop + active button playback indicator (.swm-speaking) + anti-overlap deduplication.
+ * 100% Free browser/OS Web Speech API (zero paid APIs, zero billing, works offline).
  */
 (() => {
   const DEFAULT_TTS_PREFS = {
-    accent: 'en-US',      // 'en-US' | 'en-GB'
-    gender: 'auto',       // 'auto' | 'female' | 'male'
-    style: 'news',        // 'news' (News Presenter) | 'clear' | 'calm'
-    voiceUS: '',          // Voice URI/name chosen by user (empty = auto best natural)
-    voiceGB: '',          // Voice URI/name chosen by user (empty = auto best natural)
-    rate: 0.95,           // 0.75 .. 1.25
-    pitch: 1.0,           // Natural (1.0)
-    pause: 'normal',      // 'short' | 'normal' | 'long'
+    accent: 'en-US',
+    gender: 'auto',
+    style: 'news',
+    voiceUS: '',
+    voiceGB: '',
+    rate: 0.95,
+    pitch: 1.0,
+    pause: 'normal',
     customRules: []
   };
 
@@ -28,6 +29,7 @@
 
   const MALE_VOICE_RE = /\b(daniel|alex|arthur|oliver|ryan|guy|christopher|steffan|david|mark|george|james|thomas|eric|andrew|brian|roger|male)\b/i;
   const FEMALE_VOICE_RE = /\b(samantha|ava|allison|serena|martha|kate|zoe|nicky|aria|jenny|libby|sonia|maisie|michelle|ana|zira|hazel|susan|karen|moira|tessa|victoria|female)\b/i;
+  const VI_DIACRITIC_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 
   const BASE_RULES = [
     { id: 'sb-sth',      label: 'sb/sth → somebody or something',   re: /\bsb\s*\/\s*sth\b/gi,      rep: 'somebody or something' },
@@ -61,6 +63,16 @@
   let cachedVoices = [];
   let activeQueueId = 0;
   let activePauseTimer = null;
+  let currentUtterance = null; // Strong ref prevents iOS/Android GC mid-utterance!
+  let activeBtnEl = null;
+  let isCurrentlyPlaying = false;
+  let isCurrentlyPaused = false;
+  let lastTapAt = 0;
+  let lastTapText = '';
+
+  function isSupported() {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  }
 
   function getPrefs() {
     const p = (window.SWM && SWM.getPrefs) ? SWM.getPrefs() : {};
@@ -83,20 +95,22 @@
   }
 
   function refreshVoices() {
-    if (!('speechSynthesis' in window)) return [];
-    const v = window.speechSynthesis.getVoices() || [];
-    if (v.length) cachedVoices = v;
+    if (!isSupported()) return [];
+    try {
+      const v = window.speechSynthesis.getVoices() || [];
+      if (v.length) cachedVoices = v;
+    } catch (_) {}
     return cachedVoices;
   }
 
-  if ('speechSynthesis' in window) {
+  if (isSupported()) {
     refreshVoices();
     try { window.speechSynthesis.addEventListener('voiceschanged', refreshVoices); }
     catch (_) { window.speechSynthesis.onvoiceschanged = refreshVoices; }
     let tries = 0;
     const iv = setInterval(() => {
       tries++;
-      if (refreshVoices().length || tries >= 12) clearInterval(iv);
+      if (refreshVoices().length || tries >= 15) clearInterval(iv);
     }, 300);
   }
 
@@ -117,12 +131,11 @@
     else if (lang.startsWith(target.slice(0, 2))) score += 20;
     else return -1000;
 
-    // Broadcast-grade neural / natural / enhanced voices
     if (/(natural|neural|premium|enhanced|online)/i.test(v.name)) score += 120;
     if (/microsoft\s+(aria|jenny|guy|libby|sonia|ryan|christopher|steffan|maisie|andrew|brian)/i.test(v.name)) score += 105;
     if (/\b(siri|ava|allison|samantha|alex|daniel|serena|martha|oliver|kate|arthur|zoe)\b/i.test(v.name)) score += 90;
     if (/google\s+(us|uk)\s+english/i.test(v.name)) score += 92;
-    if (v.localService) score += 6;
+    if (v.localService) score += 12; // Prefer reliable local voices on iOS/Android
 
     if (preferredGender === 'male' || preferredGender === 'female') {
       const g = detectGender(v);
@@ -167,8 +180,34 @@
     return all.find(v => (v.lang || '').toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
   }
 
+  // Strip Vietnamese glosses/explanations when speaking English so English TTS NEVER reads Vietnamese!
+  function stripVietnameseFromEnglish(rawText) {
+    const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+    const kept = [];
+    for (let line of lines) {
+      line = line.replace(/^[-•*▪●◦]\s*/, '').trim();
+      if (!line) continue;
+      // Remove parenthetical Vietnamese notes e.g. "sustainable (bền vững)"
+      line = line.replace(/\([^)]*[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ][^)]*\)/gi, ' ');
+      // If a separator (—, –, ->, =>, →) precedes a Vietnamese translation, keep only the English left half
+      const splitIdx = line.search(/\s+(?:—|–|=>|→|->)\s+/);
+      if (splitIdx > 0) {
+        const left = line.slice(0, splitIdx).trim();
+        const right = line.slice(splitIdx).trim();
+        if (VI_DIACRITIC_RE.test(right) && !VI_DIACRITIC_RE.test(left)) {
+          line = left;
+        }
+      }
+      if (!VI_DIACRITIC_RE.test(line) && /[A-Za-z]/.test(line)) {
+        kept.push(line);
+      }
+    }
+    return kept.join(' ').trim();
+  }
+
   function normalizeForSpeech(rawText, mode = 'auto') {
-    let text = String(rawText || '').trim();
+    let text = stripVietnameseFromEnglish(rawText);
+    if (!text) text = String(rawText || '').trim();
     if (!text) return '';
 
     text = text.replace(IPA_SEGMENT_RE, ' ');
@@ -209,7 +248,6 @@
   function splitIntoSentences(text) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return [];
-    // Split on sentence-ending punctuation without cutting mid-sentence or breaking abbreviations
     const raw = clean.match(/[^.!?]+(?:[.!?]+["”’)]*|$)/g) || [clean];
     const merged = [];
     for (const part of raw) {
@@ -224,18 +262,57 @@
     return merged;
   }
 
+  function setActiveIndicator(btn) {
+    if (activeBtnEl && activeBtnEl !== btn) activeBtnEl.classList.remove('swm-speaking');
+    activeBtnEl = btn || null;
+    if (activeBtnEl) activeBtnEl.classList.add('swm-speaking');
+  }
+
+  function clearActiveIndicator() {
+    if (activeBtnEl) { activeBtnEl.classList.remove('swm-speaking'); activeBtnEl = null; }
+  }
+
+  function safeCancelSynthesis() {
+    if (!isSupported()) return;
+    try {
+      // CRITICAL iOS Safari/PWA fix: only cancel when something is actually speaking/pending!
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+
   function stop() {
     activeQueueId++;
     if (activePauseTimer) { clearTimeout(activePauseTimer); activePauseTimer = null; }
-    if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-    }
+    currentUtterance = null;
+    isCurrentlyPlaying = false;
+    isCurrentlyPaused = false;
+    clearActiveIndicator();
+    safeCancelSynthesis();
+  }
+
+  function pause() {
+    if (!isSupported() || !isCurrentlyPlaying) return;
+    try {
+      window.speechSynthesis.pause();
+      isCurrentlyPaused = true;
+    } catch (_) {}
+  }
+
+  function resume() {
+    if (!isSupported() || !isCurrentlyPaused) return;
+    try {
+      window.speechSynthesis.resume();
+      isCurrentlyPaused = false;
+    } catch (_) {}
   }
 
   function speakText(rawText, opts = {}) {
-    if (!('speechSynthesis' in window)) {
-      if (window.SWM && SWM.toast) SWM.toast('Trình duyệt chưa hỗ trợ phát âm.', 'err');
-      else alert('Trình duyệt chưa hỗ trợ phát âm.');
+    if (!isSupported()) {
+      const msg = 'Trình duyệt trên thiết bị này không hỗ trợ phát âm Web Speech API.';
+      if (window.SWM && SWM.toast) SWM.toast(msg, 'err');
+      else alert(msg);
       return;
     }
     const lang = opts.lang || 'en';
@@ -243,6 +320,12 @@
     const mode = detectMode(rawText, opts.mode || 'auto');
     const spoken = isEn ? normalizeForSpeech(rawText, mode) : String(rawText || '').trim();
     if (!spoken) return;
+
+    // Prevent rapid duplicate double-tap speech from event bubbling
+    const now = Date.now();
+    if (!opts.allowRepeat && spoken === lastTapText && (now - lastTapAt) < 180) return;
+    lastTapAt = now;
+    lastTapText = spoken;
 
     const prefs = getPrefs();
     const accent = opts.accent || (isEn ? prefs.accent : ((typeof TTS !== 'undefined' && TTS[lang]) || lang));
@@ -255,60 +338,85 @@
 
     let rate = baseRate;
     let pitch = 1.0;
-    if (mode === 'word') {
-      rate = Math.max(0.65, Math.min(1.25, baseRate - 0.08));
-    } else if (mode === 'phrase') {
-      rate = Math.max(0.70, Math.min(1.25, baseRate - 0.04));
-    } else if (style === 'news') {
-      rate = Math.max(0.75, Math.min(1.35, baseRate));
-      pitch = 0.99; // Confident, grounded broadcast tone without artificial distortion
-    } else if (style === 'calm') {
-      rate = Math.max(0.70, Math.min(1.20, baseRate - 0.05));
-      pitch = 0.98;
-    }
+    if (mode === 'word') rate = Math.max(0.65, Math.min(1.25, baseRate - 0.08));
+    else if (mode === 'phrase') rate = Math.max(0.70, Math.min(1.25, baseRate - 0.04));
+    else if (style === 'news') { rate = Math.max(0.75, Math.min(1.35, baseRate)); pitch = 0.99; }
+    else if (style === 'calm') { rate = Math.max(0.70, Math.min(1.20, baseRate - 0.05)); pitch = 0.98; }
 
     stop();
     const qId = activeQueueId;
-    const sentences = splitIntoSentences(spoken);
+    isCurrentlyPlaying = true;
+    isCurrentlyPaused = false;
+    if (opts.triggerEl) setActiveIndicator(opts.triggerEl);
 
+    const sentences = splitIntoSentences(spoken);
     let idx = 0;
-    const playNext = () => {
+
+    const playNext = (fallbackDefaultVoice = false) => {
       if (qId !== activeQueueId || idx >= sentences.length) {
-        if (qId === activeQueueId && typeof opts.onEnd === 'function') opts.onEnd();
+        if (qId === activeQueueId) {
+          isCurrentlyPlaying = false;
+          isCurrentlyPaused = false;
+          currentUtterance = null;
+          clearActiveIndicator();
+          if (typeof opts.onEnd === 'function') opts.onEnd();
+        }
         return;
       }
       const sent = sentences[idx];
       const u = new SpeechSynthesisUtterance(sent);
-      if (voice) { u.voice = voice; u.lang = voice.lang; }
-      else u.lang = accent || 'en-US';
-      // Subtle news broadcast cadence: crisp headline/lead sentence, smooth flow
+      currentUtterance = u; // Hold strong reference for iOS Safari / Android Chrome!
+
+      if (!fallbackDefaultVoice && voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      } else {
+        u.lang = accent || 'en-US';
+      }
       u.rate = (style === 'news' && idx === 0 && sentences.length > 1) ? Math.max(0.75, rate - 0.02) : rate;
       u.pitch = pitch;
       u.volume = volume;
+
       u.onend = () => {
         if (qId !== activeQueueId) return;
         idx++;
         if (idx >= sentences.length) {
+          isCurrentlyPlaying = false;
+          isCurrentlyPaused = false;
+          currentUtterance = null;
+          clearActiveIndicator();
           if (typeof opts.onEnd === 'function') opts.onEnd();
           return;
         }
-        activePauseTimer = setTimeout(playNext, pauseCfg.sentence);
+        activePauseTimer = setTimeout(() => playNext(fallbackDefaultVoice), pauseCfg.sentence);
       };
-      u.onerror = () => {
+      u.onerror = ev => {
         if (qId !== activeQueueId) return;
+        // If specific voice failed on mobile (e.g. unavailable remote voice), retry ONCE with OS default voice!
+        if (!fallbackDefaultVoice && voice && ev && ev.error !== 'canceled' && ev.error !== 'interrupted') {
+          playNext(true);
+          return;
+        }
+        if (ev && (ev.error === 'not-allowed' || ev.error === 'audio-busy')) {
+          if (window.SWM && SWM.toast) SWM.toast('Trình duyệt chặn phát âm tự động — hãy chạm trực tiếp vào nút 🔊 để nghe.', 'err');
+        }
         idx++;
-        playNext();
+        playNext(fallbackDefaultVoice);
       };
-      window.speechSynthesis.speak(u);
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        window.speechSynthesis.speak(u);
+      } catch (err) {
+        isCurrentlyPlaying = false;
+        clearActiveIndicator();
+        if (window.SWM && SWM.toast) SWM.toast('Không thể phát âm: ' + err.message, 'err');
+      }
     };
-    playNext();
+
+    // Call synchronously inside user gesture call stack for iOS Safari / PWA compatibility!
+    playNext(false);
   }
 
-  /**
-   * Paragraph-aware Broadcast Audio Player for IELTS Reading Passages & Dictation.
-   * Never cuts mid-sentence; supports Play, Pause, Resume, Stop, Prev/Next Paragraph,
-   * Repeat Paragraph, Repeat Full Passage, Speed, Volume, and live progress callbacks.
-   */
   function createBroadcastPlayer(paragraphs, options = {}) {
     const cleanParas = (Array.isArray(paragraphs) ? paragraphs : [])
       .map(p => String(p || '').trim())
@@ -344,25 +452,18 @@
       const estTotalSec = Math.max(1, Math.round((totalWords / (155 * state.rate)) * 60));
       const estCurSec = Math.round((pct / 100) * estTotalSec);
       if (typeof options.onUpdate === 'function') {
-        options.onUpdate({
-          ...state,
-          pct,
-          estCurSec,
-          estTotalSec,
-          totalParagraphs: cleanParas.length
-        });
+        options.onUpdate({ ...state, pct, estCurSec, estTotalSec, totalParagraphs: cleanParas.length });
       }
     }
 
     function clearLocal() {
       sessionId++;
       if (timer) { clearTimeout(timer); timer = null; }
-      if ('speechSynthesis' in window) {
-        try { window.speechSynthesis.cancel(); } catch (_) {}
-      }
+      currentUtterance = null;
+      safeCancelSynthesis();
     }
 
-    function speakStep() {
+    function speakStep(fallbackDefault = false) {
       const sid = sessionId;
       if (!state.playing || state.paused) return;
       if (state.pIdx >= cleanParas.length) {
@@ -378,13 +479,10 @@
       const sents = paraSentences[state.pIdx] || [];
       if (state.sIdx >= sents.length) {
         const pMs = (PAUSE_MS[state.pause] || PAUSE_MS.normal).paragraph;
-        if (state.repeatParagraph) {
-          state.sIdx = 0;
-        } else {
-          state.pIdx++; state.sIdx = 0;
-        }
+        if (state.repeatParagraph) state.sIdx = 0;
+        else { state.pIdx++; state.sIdx = 0; }
         emit();
-        timer = setTimeout(() => { if (sid === sessionId) speakStep(); }, pMs);
+        timer = setTimeout(() => { if (sid === sessionId) speakStep(fallbackDefault); }, pMs);
         return;
       }
 
@@ -392,7 +490,8 @@
       const text = sents[state.sIdx];
       const voice = pickVoice('en', state.accent, state.gender);
       const u = new SpeechSynthesisUtterance(text);
-      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      currentUtterance = u;
+      if (!fallbackDefault && voice) { u.voice = voice; u.lang = voice.lang; }
       else u.lang = state.accent || 'en-US';
       u.rate = Math.max(0.70, Math.min(1.50, state.rate));
       u.pitch = state.style === 'news' ? 0.99 : 1.0;
@@ -402,19 +501,27 @@
       u.onend = () => {
         if (sid !== sessionId || !state.playing || state.paused) return;
         state.sIdx++;
-        timer = setTimeout(() => { if (sid === sessionId) speakStep(); }, sMs);
+        timer = setTimeout(() => { if (sid === sessionId) speakStep(fallbackDefault); }, sMs);
       };
-      u.onerror = () => {
+      u.onerror = ev => {
         if (sid !== sessionId || !state.playing || state.paused) return;
+        if (!fallbackDefault && voice && ev && ev.error !== 'canceled' && ev.error !== 'interrupted') {
+          speakStep(true);
+          return;
+        }
         state.sIdx++;
-        speakStep();
+        speakStep(fallbackDefault);
       };
-      window.speechSynthesis.speak(u);
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
     }
 
     return {
       state,
       play(fromParagraphIdx) {
+        if (!isSupported()) return SWM.toast('Trình duyệt không hỗ trợ phát âm.', 'err');
         if (!cleanParas.length) return;
         if (fromParagraphIdx != null) {
           state.pIdx = Math.max(0, Math.min(cleanParas.length - 1, fromParagraphIdx));
@@ -423,7 +530,7 @@
         clearLocal();
         state.playing = true;
         state.paused = false;
-        speakStep();
+        speakStep(false);
       },
       pause() {
         if (!state.playing) return;
@@ -437,7 +544,7 @@
         clearLocal();
         state.playing = true;
         state.paused = false;
-        speakStep();
+        speakStep(false);
       },
       stop() {
         clearLocal();
@@ -447,14 +554,8 @@
         state.sIdx = 0;
         emit();
       },
-      prevParagraph() {
-        const next = Math.max(0, state.pIdx - 1);
-        this.play(next);
-      },
-      nextParagraph() {
-        const next = Math.min(cleanParas.length - 1, state.pIdx + 1);
-        this.play(next);
-      },
+      prevParagraph() { this.play(Math.max(0, state.pIdx - 1)); },
+      nextParagraph() { this.play(Math.min(cleanParas.length - 1, state.pIdx + 1)); },
       setSettings(patch) {
         Object.assign(state, patch || {});
         if (state.playing) this.play(state.pIdx);
@@ -473,16 +574,34 @@
     return speakText(x.phrase || x.word || '', Object.assign({ lang: x.lang || 'en', mode: 'auto' }, opts || {}));
   };
 
+  // Unified capture-phase handler for BOTH [data-say] AND [data-speak] (prevents double-speaking & adds indicator!)
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-say]');
-    if (!b) return;
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    speakText(b.dataset.say || '', {
-      lang: b.dataset.lang || 'en',
-      accent: b.dataset.accent || undefined,
-      mode: b.dataset.ttsMode || 'auto'
-    });
+    const sayBtn = e.target.closest('[data-say]');
+    if (sayBtn) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      speakText(sayBtn.dataset.say || '', {
+        lang: sayBtn.dataset.lang || 'en',
+        accent: sayBtn.dataset.accent || undefined,
+        mode: sayBtn.dataset.ttsMode || 'auto',
+        triggerEl: sayBtn
+      });
+      return;
+    }
+    const spkBtn = e.target.closest('[data-speak]');
+    if (spkBtn) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const id = spkBtn.dataset.speak;
+      const item = (typeof items !== 'undefined' && Array.isArray(items)) ? items.find(a => a.id === id) : null;
+      if (item) {
+        speakText(item.phrase || '', {
+          lang: item.lang || 'en',
+          mode: 'auto',
+          triggerEl: spkBtn
+        });
+      }
+    }
   }, true);
 
   function openSettings() {
@@ -509,10 +628,10 @@
 
     dlg.innerHTML = `
       <div class="d-head">
-        <h3>🎙️ Cài đặt giọng đọc MC Thời sự (News Presenter TTS)</h3>
+        <h3>🎙️ Cài đặt giọng đọc (iPhone / Android / PC)</h3>
         <button type="button" class="icon" id="ttsDlgClose" aria-label="Đóng">✕</button>
       </div>
-      <p class="small">Dùng giọng đọc miễn phí có sẵn trên thiết bị (ưu tiên giọng Neural / Natural / Siri) kết hợp nhịp ngắt câu & đoạn chuẩn MC thời sự. <i>Lưu ý kỹ thuật: Web Speech API trên trình duyệt không hỗ trợ SSML gốc; nhịp ngắt nghỉ được điều khiển tự nhiên theo từng câu & đoạn văn, không tốn phí API hay Billing.</i></p>
+      <p class="small">Dùng Web Speech API miễn phí trên thiết bị (đã tối ưu cho iPhone Safari, iPhone PWA & Android). Nếu máy đang bật chế độ Im lặng (nút gạt bên cạnh iPhone), hãy mở chuông để nghe rõ giọng đọc.</p>
 
       <div class="swm-grid-2">
         <div class="field">
@@ -526,8 +645,8 @@
           <label>Giới tính giọng ưu tiên</label>
           <select id="ttsGender">
             <option value="auto" ${prefs.gender === 'auto' ? 'selected' : ''}>✨ Tự động (Tốt nhất)</option>
-            <option value="female" ${prefs.gender === 'female' ? 'selected' : ''}>👩 Giọng Nữ chuyên nghiệp</option>
-            <option value="male" ${prefs.gender === 'male' ? 'selected' : ''}>👨 Giọng Nam chuyên nghiệp</option>
+            <option value="female" ${prefs.gender === 'female' ? 'selected' : ''}>👩 Giọng Nữ</option>
+            <option value="male" ${prefs.gender === 'male' ? 'selected' : ''}>👨 Giọng Nam</option>
           </select>
         </div>
       </div>
@@ -542,49 +661,36 @@
           </select>
         </div>
         <div class="field">
-          <label>Nhịp nghỉ giữa câu & đoạn (Pause)</label>
+          <label>Nhịp nghỉ (Pause)</label>
           <select id="ttsPause">
-            <option value="short" ${prefs.pause === 'short' ? 'selected' : ''}>Short (Nhanh gọn)</option>
-            <option value="normal" ${prefs.pause === 'normal' ? 'selected' : ''}>Normal (Chuẩn MC · Mặc định)</option>
-            <option value="long" ${prefs.pause === 'long' ? 'selected' : ''}>Long (Dễ nghe chép chính tả)</option>
+            <option value="short" ${prefs.pause === 'short' ? 'selected' : ''}>Short</option>
+            <option value="normal" ${prefs.pause === 'normal' ? 'selected' : ''}>Normal (Mặc định)</option>
+            <option value="long" ${prefs.pause === 'long' ? 'selected' : ''}>Long</option>
           </select>
         </div>
       </div>
 
       <div class="swm-grid-2">
-        <div class="field">
-          <label>Giọng Anh-Mỹ (en-US · ${usVoices.length} giọng)</label>
-          <select id="ttsVoiceUS">${optHtml(usVoices, prefs.voiceUS)}</select>
-        </div>
-        <div class="field">
-          <label>Giọng Anh-Anh (en-GB · ${gbVoices.length} giọng)</label>
-          <select id="ttsVoiceGB">${optHtml(gbVoices, prefs.voiceGB)}</select>
-        </div>
+        <div class="field"><label>Giọng Anh-Mỹ (${usVoices.length})</label><select id="ttsVoiceUS">${optHtml(usVoices, prefs.voiceUS)}</select></div>
+        <div class="field"><label>Giọng Anh-Anh (${gbVoices.length})</label><select id="ttsVoiceGB">${optHtml(gbVoices, prefs.voiceGB)}</select></div>
       </div>
 
       <div class="field">
-        <label>Tốc độ đọc: <strong id="ttsRateVal">${Number(prefs.rate).toFixed(2)}x</strong> <span class="small">(0.75x – 1.25x · Cao độ: Natural)</span></label>
+        <label>Tốc độ đọc: <strong id="ttsRateVal">${Number(prefs.rate).toFixed(2)}x</strong></label>
         <input type="range" id="ttsRate" min="0.75" max="1.25" step="0.05" value="${Number(prefs.rate).toFixed(2)}" style="width:100%">
       </div>
 
       <div class="swm-tts-testbox">
-        <div class="small" style="font-weight:700;margin-bottom:6px">🎧 Preview Voice & Kiểm tra chuẩn hóa sb/sth</div>
+        <div class="small" style="font-weight:700;margin-bottom:6px">🎧 Preview Voice & Kiểm tra chuẩn hóa</div>
         <input id="ttsTestInput" value="Depend on sb/sth · Be rich in + N" style="margin-bottom:6px">
         <div class="small" id="ttsTestPreview" style="margin-bottom:8px;color:var(--accent,#A52A42)"></div>
-        <div class="row">
-          <button type="button" id="ttsPreviewNews">🎙️ Preview Voice (MC Thời sự)</button>
-          <button type="button" class="soft" id="ttsTestUS">🔊 Thử Anh-Mỹ</button>
-          <button type="button" class="secondary" id="ttsTestGB">🔊 Thử Anh-Anh</button>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button type="button" id="ttsPreviewNews">🎙️ Preview MC</button>
+          <button type="button" class="soft" id="ttsTestUS">🔊 US</button>
+          <button type="button" class="secondary" id="ttsTestGB">🔊 UK</button>
           <button type="button" class="secondary" id="ttsStopBtn">⏹️ Dừng</button>
         </div>
       </div>
-
-      <details style="margin-top:12px">
-        <summary class="small" style="cursor:pointer;font-weight:700">📖 Bộ quy tắc chuẩn hóa từ viết tắt (${BASE_RULES.length} quy tắc)</summary>
-        <div class="small" style="margin-top:6px;line-height:1.7">
-          ${BASE_RULES.map(r => `<span class="chip" style="margin:2px">${escH(r.label)}</span>`).join('')}
-        </div>
-      </details>
 
       <div class="row" style="justify-content:flex-end;margin-top:14px">
         <button type="button" id="ttsDlgDone">Xong</button>
@@ -600,10 +706,7 @@
     dlg.querySelector('#ttsDlgClose').onclick = () => { stop(); dlg.close(); };
     dlg.querySelector('#ttsDlgDone').onclick = () => { stop(); dlg.close(); };
     dlg.querySelector('#ttsTestInput').oninput = updatePreview;
-
-    dlg.querySelectorAll('[data-tts-acc]').forEach(btn => {
-      btn.onclick = () => { savePrefs({ accent: btn.dataset.ttsAcc }); openSettings(); };
-    });
+    dlg.querySelectorAll('[data-tts-acc]').forEach(btn => { btn.onclick = () => { savePrefs({ accent: btn.dataset.ttsAcc }); openSettings(); }; });
     dlg.querySelector('#ttsGender').onchange = e => { savePrefs({ gender: e.target.value, voiceUS: '', voiceGB: '' }); openSettings(); };
     dlg.querySelector('#ttsStyle').onchange = e => savePrefs({ style: e.target.value });
     dlg.querySelector('#ttsPause').onchange = e => savePrefs({ pause: e.target.value });
@@ -615,10 +718,10 @@
       savePrefs({ rate: r });
     };
     dlg.querySelector('#ttsPreviewNews').onclick = () => {
-      speakText('Good evening. In today’s international report, researchers highlight how sustainable urban design is transforming major cities across the globe. Officials say long-term investment remains essential for future generations.', { lang: 'en', mode: 'sentence', style: 'news' });
+      speakText('Good evening. Researchers highlight how sustainable urban design is transforming major cities across the globe.', { lang: 'en', mode: 'sentence', style: 'news', allowRepeat: true });
     };
-    dlg.querySelector('#ttsTestUS').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-US', mode: 'phrase' });
-    dlg.querySelector('#ttsTestGB').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-GB', mode: 'phrase' });
+    dlg.querySelector('#ttsTestUS').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-US', mode: 'phrase', allowRepeat: true });
+    dlg.querySelector('#ttsTestGB').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-GB', mode: 'phrase', allowRepeat: true });
     dlg.querySelector('#ttsStopBtn').onclick = stop;
 
     if (!dlg.open) dlg.showModal();
@@ -630,8 +733,8 @@
     card.id = 'swmTtsSettingsCard';
     card.className = 'panel';
     card.innerHTML = `
-      <h3>🎙️ Giọng đọc tiếng Anh MC Thời sự (Text-to-Speech)</h3>
-      <p class="small">Chọn giọng Nam/Nữ chuyên nghiệp (Anh-Mỹ / Anh-Anh), phong cách News Presenter, tốc độ 0.75x–1.25x, nhịp nghỉ Short/Normal/Long và nghe thử Preview Voice.</p>
+      <h3>🎙️ Giọng đọc tiếng Anh (Text-to-Speech)</h3>
+      <p class="small">Tối ưu cho iPhone Safari, iPhone PWA & Android. Hỗ trợ Anh-Mỹ / Anh-Anh, tốc độ đọc và chuẩn hóa ký hiệu từ điển.</p>
       <div class="row" style="margin-top:8px">
         <button type="button" class="soft" id="swmOpenTtsBtn">⚙️ Mở cài đặt giọng đọc</button>
       </div>
@@ -643,15 +746,21 @@
   window.SWM_TTS = {
     BASE_RULES,
     PAUSE_MS,
+    isSupported,
+    isPlaying: () => isCurrentlyPlaying,
+    isPaused: () => isCurrentlyPaused,
     getPrefs,
     savePrefs,
     getVoicesForAccent,
     pickVoice,
+    stripVietnameseFromEnglish,
     normalizeForSpeech,
     splitIntoSentences,
     speak: speakText,
-    createBroadcastPlayer,
+    pause,
+    resume,
     stop,
+    createBroadcastPlayer,
     openSettings
   };
 })();

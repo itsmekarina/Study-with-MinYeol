@@ -126,6 +126,7 @@
       <select id="swmQaRate" class="swm-mini-sel" aria-label="Tốc độ đọc">
         ${[0.75, 0.85, 0.94, 1.0, 1.1, 1.2].map(r => `<option value="${r}" ${Math.abs(Number(p.rate) - r) < 0.03 ? 'selected' : ''}>${r}x</option>`).join('')}
       </select>
+      <button type="button" class="swm-mini-btn" id="swmQaVocabPlay" title="Chế độ nghe từ vựng nhanh">🎧 Nghe nhanh</button>
       <button type="button" class="swm-mini-btn" id="swmQaStop" title="Dừng đọc">⏹️</button>
       <button type="button" class="swm-mini-btn" id="swmQaSettings">⚙️ Chọn giọng</button>
     `;
@@ -134,10 +135,77 @@
     });
     const sel = bar.querySelector('#swmQaRate');
     if (sel) sel.onchange = () => SWM_TTS.savePrefs({ rate: parseFloat(sel.value) });
+    const vpBtn = bar.querySelector('#swmQaVocabPlay');
+    if (vpBtn) vpBtn.onclick = toggleVocabQuickPlayer;
     const stp = bar.querySelector('#swmQaStop');
     if (stp) stp.onclick = () => SWM_TTS.stop();
     const cfg = bar.querySelector('#swmQaSettings');
     if (cfg) cfg.onclick = () => SWM_TTS.openSettings();
+  }
+
+  // Compact Vocabulary Quick Playback Mode (opt-in, never auto-plays on page open!)
+  let vpOpen = false;
+  let vpIdx = 0;
+  function getPlayableVocab() {
+    return getVocabList().filter(x => x && x.phrase && x.kind !== 'Mẫu câu');
+  }
+  function toggleVocabQuickPlayer() {
+    vpOpen = !vpOpen;
+    renderVocabQuickPlayer();
+  }
+  function renderVocabQuickPlayer() {
+    const chrome = document.getElementById('swmVHubChrome');
+    if (!chrome) return;
+    let box = document.getElementById('swmVocabQuickPlayer');
+    if (!vpOpen) {
+      if (box) box.remove();
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'swmVocabQuickPlayer';
+      box.className = 'swm-vocab-player';
+      chrome.appendChild(box);
+    }
+    const list = getPlayableVocab();
+    if (!list.length) {
+      box.innerHTML = '<div class="small">Chưa có từ vựng nào để phát.</div>';
+      return;
+    }
+    vpIdx = ((vpIdx % list.length) + list.length) % list.length;
+    const cur = list[vpIdx];
+    const ex0 = String(cur.example || '').split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+    box.innerHTML = `
+      <div class="row" style="justify-content:space-between;align-items:center;gap:6px">
+        <div style="min-width:0">
+          <strong style="color:var(--accent,#A52A42);font-size:15px">${escH(cur.phrase)}</strong>
+          ${cur.pronunciation ? `<span class="small" style="margin-left:5px">${escH(cur.pronunciation)}</span>` : ''}
+          ${cur.pos ? `<span class="pill" style="margin-left:4px">${escH(cur.pos)}</span>` : ''}
+          <div class="small" style="margin-top:2px">${escH(cur.meaning || 'Chưa có nghĩa tiếng Việt')} · <span>${vpIdx + 1}/${list.length}</span></div>
+        </div>
+        <button type="button" class="icon" id="vpCloseBtn" aria-label="Đóng">✕</button>
+      </div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+        <button type="button" class="swm-mini-btn" id="vpPrevBtn">⏮ Trước</button>
+        <button type="button" id="vpWordBtn" style="padding:6px 12px;font-size:12.5px">🔊 Nghe từ</button>
+        ${ex0 ? '<button type="button" class="soft" id="vpExBtn" style="padding:6px 11px;font-size:12.5px">💬 Ví dụ</button>' : ''}
+        <button type="button" class="swm-mini-btn" id="vpRepBtn" title="Lặp lại từ này">🔂 Lặp</button>
+        <button type="button" class="swm-mini-btn" id="vpNextBtn">⏭ Tiếp</button>
+      </div>
+    `;
+    box.querySelector('#vpCloseBtn').onclick = () => { vpOpen = false; if (window.SWM_TTS) SWM_TTS.stop(); renderVocabQuickPlayer(); };
+    box.querySelector('#vpPrevBtn').onclick = () => { vpIdx--; renderVocabQuickPlayer(); };
+    box.querySelector('#vpNextBtn').onclick = () => { vpIdx++; renderVocabQuickPlayer(); };
+    box.querySelector('#vpWordBtn').onclick = e => {
+      if (window.SWM_TTS) SWM_TTS.speak(cur.phrase, { lang: cur.lang || 'en', mode: 'word', allowRepeat: true, triggerEl: e.currentTarget });
+    };
+    box.querySelector('#vpRepBtn').onclick = e => {
+      if (window.SWM_TTS) SWM_TTS.speak(cur.phrase, { lang: cur.lang || 'en', mode: 'word', allowRepeat: true, triggerEl: e.currentTarget });
+    };
+    const exBtn = box.querySelector('#vpExBtn');
+    if (exBtn) exBtn.onclick = e => {
+      if (window.SWM_TTS) SWM_TTS.speak(ex0, { lang: cur.lang || 'en', mode: 'sentence', allowRepeat: true, triggerEl: e.currentTarget });
+    };
   }
 
   function updateTabCounts() {
