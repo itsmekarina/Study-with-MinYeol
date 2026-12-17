@@ -292,7 +292,8 @@
     blogSelMenu.style.left = Math.max(10, Math.min(rect.left, window.innerWidth - 240)) + 'px';
   });
 
-  // Auto-save draft while typing in editor
+  // Auto-save draft (for new posts) & silent auto-save (for existing posts after 1.5s idle)
+  let blAutoTimer = null;
   document.addEventListener('input', e => {
     if (e.target.id === 'blSearchIn') {
       blogSearch = e.target.value; renderBlog();
@@ -300,12 +301,32 @@
       if (inp) { inp.focus(); inp.setSelectionRange(blogSearch.length, blogSearch.length); }
       return;
     }
-    if (view === 'blog' && blogMode === 'editor' && !activeBlogId) {
+    if (view === 'blog' && blogMode === 'editor') {
       const g = id => document.getElementById(id)?.value || '';
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({
-        title: g('blTitle'), source: g('blSource'), timestamp: g('blTs'), videoUrl: g('blVideo'),
-        context: g('blCtx'), originalSentence: g('blOrig'), vocabRaw: g('blVoc'), collocRaw: g('blCol'), content: g('blBody')
-      }));
+      if (!activeBlogId) {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({
+          title: g('blTitle'), source: g('blSource'), timestamp: g('blTs'), videoUrl: g('blVideo'),
+          context: g('blCtx'), originalSentence: g('blOrig'), vocabRaw: g('blVoc'), collocRaw: g('blCol'), content: g('blBody')
+        }));
+      } else {
+        if (blAutoTimer) clearTimeout(blAutoTimer);
+        blAutoTimer = setTimeout(() => {
+          const title = g('blTitle').trim();
+          if (!title) return;
+          const list = SWM.getBlogs();
+          const i = list.findIndex(x => x.id === activeBlogId);
+          if (i < 0) return;
+          list[i] = Object.assign({}, list[i], {
+            title, source: g('blSource').trim(), timestamp: g('blTs').trim(), videoUrl: g('blVideo').trim(),
+            context: g('blCtx').trim(), originalSentence: g('blOrig').trim(), vocabRaw: g('blVoc').trim(),
+            collocRaw: g('blCol').trim(), content: g('blBody').trim(),
+            topics: g('blTopics').split(/[,;]+/).map(x => x.trim()).filter(Boolean),
+            tags: g('blTags').split(/[,;]+/).map(x => x.trim()).filter(Boolean),
+            updatedAt: new Date().toISOString()
+          });
+          SWM.saveBlogs(list);
+        }, 1500);
+      }
     }
   });
 

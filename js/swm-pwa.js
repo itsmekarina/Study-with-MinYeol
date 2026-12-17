@@ -1,6 +1,6 @@
 /* ===== StudywithMinYeol: PWA Lifecycle, Offline Indicator & iPhone Native UX ===== */
 (() => {
-  const APP_VERSION = 'sm-v22';
+  const APP_VERSION = 'sm-v27';
   const isStandalone = Boolean(
     window.navigator.standalone === true ||
     (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
@@ -62,16 +62,7 @@
     }).catch(() => {});
   }
 
-  // 3. One-handed Mobile Quick Add Note FAB (easy right-thumb reach on iPhone)
-  const fab = document.createElement('button');
-  fab.id = 'swmMobileNoteFab';
-  fab.type = 'button';
-  fab.className = 'swm-mobile-fab';
-  fab.setAttribute('aria-label', 'Quick Add Note');
-  fab.title = 'Quick Add Note';
-  fab.innerHTML = '＋';
-  fab.onclick = () => { if (window.SWMNotebook) SWMNotebook.openQuickAdd('ideas'); };
-  document.body.appendChild(fab);
+  // 3. Center Quick Save (+) is now built directly into the 5-tab Bottom Navigation Bar (no duplicate FAB)
 
   // 4. iPhone Keyboard Avoidance: gently scroll focused input/textarea into center view
   document.addEventListener('focusin', e => {

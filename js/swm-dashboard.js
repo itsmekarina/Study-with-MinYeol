@@ -255,14 +255,27 @@
 
         <div class="panel" style="margin-bottom:0">
           <div class="panel-head">
-            <h3>🇬🇧 IELTS · 🇨🇳 HSK Progress</h3>
+            <h3>🎯 IELTS 4 Kỹ năng · 🇨🇳 HSK</h3>
             <button type="button" class="soft" data-swm-nav="1" data-view="tracker" style="padding:5px 11px;font-size:12px">IELTS Tracker →</button>
           </div>
+          ${(() => {
+            const ts = SWM.getIeltsTests();
+            const cL = ts.filter(t => t.skill === 'Listening').length;
+            const cR = ts.filter(t => t.skill === 'Reading').length;
+            const cW = ts.filter(t => t.skill === 'Writing').length;
+            const cS = ts.filter(t => t.skill === 'Speaking').length;
+            return `<div class="chips" style="margin:0 0 10px">
+              <span class="chip">🎧 L: <b>${cL}</b></span>
+              <span class="chip">📖 R: <b>${cR}</b></span>
+              <span class="chip">✍️ W: <b>${cW}</b></span>
+              <span class="chip">🗣️ S: <b>${cS}</b></span>
+            </div>`;
+          })()}
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
             <span class="pill">🇬🇧 IELTS: ${prefs.ieltsCurrent} → ${prefs.ieltsTarget}</span>
             <span class="small">${enWords} từ · ${ieltsLessons} bài</span>
           </div>
-          <div class="swm-prog" style="margin-bottom:12px"><i style="width:${Math.min(100, Math.round((prefs.ieltsCurrent / Math.max(1, prefs.ieltsTarget)) * 100))}%"></i></div>
+          <div class="swm-prog" style="margin-bottom:10px"><i style="width:${Math.min(100, Math.round((prefs.ieltsCurrent / Math.max(1, prefs.ieltsTarget)) * 100))}%"></i></div>
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
             <span class="pill sentence">🇨🇳 HSK: ${prefs.hskCurrent} → ${prefs.hskTarget}</span>
             <span class="small">${zhWords} từ · ${zhGramCount} ngữ pháp</span>

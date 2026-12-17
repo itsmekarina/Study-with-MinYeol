@@ -114,14 +114,15 @@
     `;
   }
 
-  // Build Mobile Bottom Navigation (4 clean tabs: Tổng quan · Flashcard · IELTS · Thêm) + Slide-up "More" Sheet
+  // Build Mobile Bottom Navigation (Official 5 tabs: Tổng quan · Vocabulary · Lưu nhanh (+) · Blog · Thêm)
   const mobileNav = document.createElement('div');
   mobileNav.className = 'mobile-nav';
   mobileNav.id = 'mobileNav';
   mobileNav.innerHTML = `
     <button type="button" data-view="home">${SWM.icon('home', 20)}<span>Tổng quan</span></button>
-    <button type="button" data-view="review">${SWM.icon('layers', 20)}<span>Flashcard</span><span class="m-badge hidden" id="mDueBadge"></span></button>
-    <button type="button" data-view="tracker">${SWM.icon('grad', 20)}<span>IELTS</span></button>
+    <button type="button" data-view="library">${SWM.icon('vocab', 20)}<span>Vocabulary</span><span class="m-badge hidden" id="mDueBadge"></span></button>
+    <button type="button" id="mQuickSaveBtn" class="fab" aria-label="Lưu nhanh"><span class="fab-plus">＋</span><span>Lưu nhanh</span></button>
+    <button type="button" data-view="blog">${SWM.icon('journal', 20)}<span>Blog</span></button>
     <button type="button" id="mMoreBtn">${SWM.icon('more', 20)}<span>Thêm</span></button>
   `;
   document.body.appendChild(mobileNav);
@@ -130,16 +131,16 @@
   moreSheet.className = 'more-sheet-backdrop hidden';
   moreSheet.id = 'moreSheet';
   const moreItems = [
-    { view: 'planner',    label: 'Study Planner',       icon: 'calendar' },
-    { view: 'blog',       label: 'Blog & Journal',      icon: 'journal' },
+    { view: 'tracker',    label: 'IELTS Tracker',       icon: 'grad' },
+    { view: 'tracker',    label: 'IELTS Question Bank', icon: 'grad', bank: true },
     { view: 'dictation',  label: 'Dictation',           icon: 'headphones' },
     { view: 'notebook',   label: 'Knowledge Base',      icon: 'vocab' },
-    { view: 'library',    label: 'Vocabulary',          icon: 'vocab' },
-    { view: 'tracker',    label: 'IELTS Question Bank', icon: 'grad', bank: true },
+    { view: 'planner',    label: 'Study Planner',       icon: 'calendar' },
+    { view: 'review',     label: 'Flashcards',          icon: 'layers' },
     { view: 'statistics', label: 'Statistics',          icon: 'chart' },
     { view: 'balance',    label: 'Learning Balance',    icon: 'radar' },
     { view: 'settings',   label: 'Settings',            icon: 'settings' },
-    { view: 'quick',      label: 'Lưu nhanh',           icon: 'zap' },
+    { view: 'settings',   label: 'PWA / iPhone App',    icon: 'settings', pwa: true },
     { view: 'inbox',      label: 'Hộp thư',             icon: 'inbox' },
     { view: 'lessons',    label: 'IELTS Lessons',       icon: 'grad' },
     { view: 'chinese',    label: 'Chinese HSK',         icon: 'languages' },
@@ -154,7 +155,7 @@
       </div>
       <div class="more-grid">
         ${moreItems.map(it => `
-          <button type="button" class="more-tile" data-view="${it.view}" ${it.bank ? 'data-open-bank="1"' : ''}>
+          <button type="button" class="more-tile" data-view="${it.view}" ${it.bank ? 'data-open-bank="1"' : ''} ${it.pwa ? 'data-open-pwa="1"' : ''}>
             ${SWM.icon(it.icon, 20)}<span>${it.label}</span>
           </button>
         `).join('')}
@@ -171,6 +172,11 @@
 
   const closeMore = () => moreSheet.classList.add('hidden');
   document.getElementById('mMoreBtn').onclick = () => moreSheet.classList.remove('hidden');
+  document.getElementById('mQuickSaveBtn').onclick = () => {
+    closeMore();
+    if (window.SWMNotebook) SWMNotebook.openQuickAdd('vocabulary');
+    else setView('quick');
+  };
   document.getElementById('mMoreClose').onclick = closeMore;
   moreSheet.addEventListener('click', e => { if (e.target === moreSheet) closeMore(); });
 
@@ -190,6 +196,9 @@
       closeMore();
       if (vb.dataset.openBank && window.SWMTracker) {
         SWMTracker.openBank();
+      } else if (vb.dataset.openPwa) {
+        setView('settings');
+        setTimeout(() => document.getElementById('swmPwaPanel')?.scrollIntoView({ behavior: 'smooth' }), 120);
       } else {
         setView(vb.dataset.view);
       }
@@ -216,12 +225,13 @@
       });
       origSetView(v);
     }
-    // Sync active highlight on sidebar, mobile nav (including "Thêm" when on a secondary view), and more sheet
+    // Sync active highlight on sidebar, 5-tab mobile nav, and more sheet
     document.querySelectorAll('#nav [data-view], #mobileNav [data-view], #moreSheet [data-view]').forEach(b => {
-      b.classList.toggle('active', b.dataset.view === v && !b.dataset.openBank);
+      const isVocabTab = b.closest('#mobileNav') && b.dataset.view === 'library' && (v === 'library' || v === 'review');
+      b.classList.toggle('active', isVocabTab || (b.dataset.view === v && !b.dataset.openBank && !b.dataset.openPwa));
     });
     const moreBtn = document.getElementById('mMoreBtn');
-    if (moreBtn) moreBtn.classList.toggle('active', !['home', 'review', 'tracker'].includes(v));
+    if (moreBtn) moreBtn.classList.toggle('active', !['home', 'library', 'review', 'blog'].includes(v));
     const fn = SWM.extraViews.get(v);
     if (fn) fn();
     if (v === 'home' && SWM.extraViews.has('home')) SWM.extraViews.get('home')();

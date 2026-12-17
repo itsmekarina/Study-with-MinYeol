@@ -767,32 +767,45 @@ dialog::backdrop { background: rgba(59, 42, 46, 0.45); backdrop-filter: blur(4px
   nav#nav { display: none !important; }
   .mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
     position: fixed;
     left: 10px; right: 10px;
     bottom: max(8px, env(safe-area-inset-bottom, 0px));
     z-index: 45;
-    padding: 6px 8px;
-    background: rgba(255, 255, 255, 0.96);
+    padding: 6px 6px;
+    background: rgba(255, 255, 255, 0.97);
     border: 1px solid var(--swm-border);
     border-radius: 22px;
     box-shadow: 0 10px 28px rgba(59, 42, 46, 0.16);
     backdrop-filter: blur(12px);
   }
-  html[data-theme="dark"] .mobile-nav { background: rgba(39, 31, 34, 0.96); }
+  html[data-theme="dark"] .mobile-nav { background: rgba(39, 31, 34, 0.97); }
   .mobile-nav button {
     position: relative;
-    flex-direction: column; gap: 3px;
-    padding: 7px 4px; min-height: 48px;
+    flex-direction: column; gap: 2px;
+    padding: 6px 2px; min-height: 48px;
     background: transparent; color: var(--swm-muted);
     border: 0; border-radius: 15px; box-shadow: none;
-    font-size: 11px; font-weight: 700;
+    font-size: 10px; font-weight: 700;
   }
-  .mobile-nav button svg { width: 20px; height: 20px; }
+  .mobile-nav button svg { width: 19px; height: 19px; }
   .mobile-nav button.active {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  .mobile-nav button.fab {
+    background: var(--accent);
+    color: #fff;
+    border-radius: 18px;
+    transform: translateY(-8px);
+    box-shadow: 0 8px 20px rgba(165, 42, 66, 0.32);
+    border: 2px solid var(--swm-card);
+  }
+  .mobile-nav button.fab .fab-plus {
+    font-size: 20px;
+    line-height: 1;
+    font-weight: 800;
   }
   .mobile-nav button.fab {
     background: var(--accent); color: #fff;
@@ -1053,24 +1066,85 @@ html {
     -webkit-overflow-scrolling: touch;
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
   }
-  /* Hide header Quick Add button on tiny phones in favor of thumb-reachable FAB */
+  /* Hide header Quick Add button on tiny phones in favor of center bottom-nav Lưu nhanh (+) */
   #quickAddNoteBtn { display: none; }
-  .swm-mobile-fab {
-    display: grid;
-    place-items: center;
-    position: fixed;
-    right: 16px;
-    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-    z-index: 44;
-    width: 52px;
-    height: 52px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
-    font-size: 26px;
-    font-weight: 800;
-    box-shadow: 0 8px 22px rgba(165, 42, 66, 0.35);
-    border: 2px solid var(--swm-card);
-  }
+  .swm-mobile-fab { display: none !important; }
+}
+
+/* ===== Final Responsive Polish (iPhone 17 Portrait/Landscape, Charts, Tables & Cloud Sync Pill) ===== */
+html, body, main { overflow-x: clip; }
+svg { max-width: 100%; height: auto; }
+.table-wrap { -webkit-overflow-scrolling: touch; }
+
+.swm-sync-pill {
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--swm-ink);
+  border: 1px solid var(--swm-border);
+  box-shadow: none;
+  white-space: nowrap;
+}
+.swm-sync-pill[data-state="synced"]  { background: var(--mint); color: #265731; border-color: #BFE0B7; }
+.swm-sync-pill[data-state="syncing"],
+.swm-sync-pill[data-state="saving"]  { background: var(--accent-soft); color: var(--accent); }
+.swm-sync-pill[data-state="offline"] { background: var(--warn); color: #8A5A12; }
+.swm-sync-pill[data-state="error"]   { background: var(--rose); color: #B22D45; border-color: #F4C0CA; }
+html[data-theme="dark"] .swm-sync-pill[data-state="synced"] { color: #AEE3B6; }
+
+@media (max-width: 767px) {
+  .swm-sync-pill { font-size: 10.5px; padding: 4px 9px; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
+  th, td { padding: 8px 7px; font-size: 12.5px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .mobile-nav { padding: 4px 8px; }
+  .mobile-nav button { min-height: 38px; padding: 3px 2px; font-size: 9.5px; }
+  .mobile-nav button.fab { transform: translateY(-4px); }
+  dialog { max-height: 92dvh !important; }
+}
+
+
+/* ===== v27: Natural TTS Audio Bar, English Structures Hub & Confusing Words Hub ===== */
+.swm-vhub-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.swm-vhub-tab{background:#fff;color:var(--swm-ink);border:1.5px solid var(--swm-border);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+.swm-vhub-tab.active{background:var(--accent,#A52A42);color:#fff;border-color:var(--accent,#A52A42);box-shadow:0 4px 12px rgba(165,42,66,.18)}
+.swm-tab-cnt{background:rgba(0,0,0,.08);border-radius:999px;padding:1px 7px;font-size:11px;font-weight:800}
+.swm-vhub-tab.active .swm-tab-cnt{background:rgba(255,255,255,.24);color:#fff}
+
+.swm-audio-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#FFF7F8;border:1px solid var(--swm-border);border-radius:14px;padding:8px 12px;margin-bottom:12px}
+.swm-mini-btn{background:#fff;color:var(--swm-ink);border:1px solid var(--swm-border);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.swm-mini-btn.active{background:var(--accent,#A52A42);color:#fff;border-color:var(--accent,#A52A42)}
+.swm-mini-sel{border:1px solid var(--swm-border);border-radius:999px;padding:4px 9px;font-size:12px;font-weight:700;background:#fff;color:var(--swm-ink)}
+.swm-tts-testbox{background:#FFF7F8;border:1px dashed var(--swm-border);border-radius:12px;padding:10px 12px;margin-top:8px}
+
+.swm-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.swm-hub-card{background:#fff;border:1px solid var(--swm-border);border-radius:16px;padding:14px;box-shadow:0 4px 14px rgba(165,42,66,.05)}
+.swm-card-title{font-size:15px;color:var(--accent,#A52A42)}
+.swm-ex-line{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#FFF9F7;border-radius:10px;padding:6px 10px;margin-top:6px;font-size:13px;line-height:1.5}
+.swm-warn-line{background:#FFF1F2;border-left:3px solid #D9485F;border-radius:8px;padding:6px 10px;margin-top:6px;font-size:12.5px;color:#8E1E32}
+.swm-tip-line{background:#F2FAF1;border-left:3px solid #4E8B42;border-radius:8px;padding:7px 10px;margin-top:8px;font-size:13px;color:#255520}
+
+.swm-cnf-list{display:flex;flex-direction:column;gap:12px}
+.swm-cnf-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.swm-cnf-word{background:#FFF9F7;border:1px solid var(--swm-border);border-radius:12px;padding:10px 12px}
+.swm-cnf-word-edit{background:#FFF9F7;border:1px solid var(--swm-border);border-radius:12px;padding:10px;margin-bottom:8px}
+
+.swm-sk-badge{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+.swm-sk-badge.sk-w{background:#FCEBED;color:#A52A42}
+.swm-sk-badge.sk-s{background:#E8F4FD;color:#1D5E96}
+.swm-sk-badge.sk-r{background:#EDF7EC;color:#2E6E2B}
+.swm-sk-badge.sk-l{background:#F3ECFA;color:#6A38A3}
+.swm-sk-badge.sk-freq{background:#FFF5D6;color:#996500}
+
+.swm-linked-box{background:#FFF9F7;border:1px solid var(--swm-border);border-radius:12px;padding:10px 12px;margin-top:10px}
+.swm-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#swmHubDlg,#swmTtsDlg{width:min(680px,94vw);max-height:88vh;overflow:auto;border:1px solid var(--swm-border);border-radius:18px;padding:18px;background:#fff;box-shadow:0 18px 48px rgba(0,0,0,.18)}
+@media(max-width:640px){
+  .swm-grid-2{grid-template-columns:1fr}
+  .swm-card-grid{grid-template-columns:1fr}
+  .swm-vhub-tab{padding:7px 11px;font-size:12.5px}
+  #swmHubDlg input,#swmHubDlg select,#swmHubDlg textarea,#swmTtsDlg input,#swmTtsDlg select{font-size:16px}
 }

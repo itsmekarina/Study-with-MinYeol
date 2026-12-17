@@ -8,12 +8,46 @@
   // ===== 1. VOCABULARY BANK UPGRADES =====
   const libView = document.getElementById('libraryView');
   if (libView && !document.getElementById('swmLibStats')) {
+    const hubBar = document.createElement('div');
+    hubBar.id = 'swmVocabHubBar';
+    hubBar.className = 'chips';
+    hubBar.style.marginBottom = '10px';
+    hubBar.innerHTML = `
+      <button type="button" class="soft" data-vhub="all">📚 Tất cả</button>
+      <button type="button" class="secondary" data-vhub="colloc">🔗 Collocations</button>
+      <button type="button" class="secondary" data-vhub="phrase">💬 Idioms & Cụm</button>
+      <button type="button" class="secondary" data-vhub="phrasal">🧩 Phrasal verbs</button>
+      <button type="button" class="secondary" data-vhub="confusable">🍳 Dễ nhầm</button>
+      <button type="button" class="secondary" data-vhub="paraphrase">🔁 Paraphrases</button>
+      <button type="button" class="secondary" data-vhub="sentences">📝 Example Sentences</button>
+      <button type="button" id="vhubFcBtn">🧠 Flashcards</button>
+    `;
     const statsBar = document.createElement('div');
     statsBar.id = 'swmLibStats';
     statsBar.className = 'swm-kpi-grid';
     statsBar.style.marginBottom = '12px';
     const toolbar = libView.querySelector('.toolbar');
+    libView.insertBefore(hubBar, toolbar);
     libView.insertBefore(statsBar, toolbar);
+
+    hubBar.addEventListener('click', e => {
+      if (e.target.id === 'vhubFcBtn') { setView('review'); return; }
+      const b = e.target.closest('[data-vhub]');
+      if (!b) return;
+      const v = b.dataset.vhub;
+      if (v === 'paraphrase' && window.SWMNotebook) { SWMNotebook.openFilterType('paraphrase'); return; }
+      if (v === 'sentences' && window.SWMNotebook) { SWMNotebook.openFilterType('sentence'); return; }
+      const lk = document.getElementById('libKind');
+      const lq = document.getElementById('libSearch');
+      if (v === 'confusable') {
+        if (lk) lk.value = '';
+        if (lq) lq.value = 'Dễ nhầm';
+      } else {
+        if (lq && lq.value === 'Dễ nhầm') lq.value = '';
+        if (lk) lk.value = v === 'all' ? '' : v;
+      }
+      render();
+    });
 
     // Extra filters & CSV import right inside toolbar
     toolbar.insertAdjacentHTML('beforeend', `

@@ -1,15 +1,16 @@
 /* ===== StudywithMinYeol: Personal IELTS Learning Notebook & Quick Add Note ===== */
 (() => {
   const NOTE_TYPES = [
-    { k: 'vocabulary', label: 'Vocabulary', emo: '📘' },
-    { k: 'sentence',   label: 'Sentence',   emo: '💬' },
-    { k: 'paraphrase', label: 'Paraphrase', emo: '🔁' },
-    { k: 'ideas',      label: 'Ideas',      emo: '💡' },
-    { k: 'writing',    label: 'Writing',    emo: '✍️' },
-    { k: 'speaking',   label: 'Speaking',   emo: '🗣️' },
-    { k: 'tips',       label: 'IELTS Tips', emo: '🎯' },
-    { k: 'grammar',    label: 'Grammar',    emo: '🧩' },
-    { k: 'dictation',  label: 'Dictation',  emo: '🎧' }
+    { k: 'vocabulary',  label: 'Vocabulary',         emo: '📘' },
+    { k: 'collocation', label: 'Collocation / Idiom', emo: '🔗' },
+    { k: 'sentence',    label: 'Example Sentence',   emo: '💬' },
+    { k: 'speaking',    label: 'Speaking Ideas',     emo: '🗣️' },
+    { k: 'writing',     label: 'Writing Ideas',      emo: '✍️' },
+    { k: 'grammar',     label: 'Grammar',            emo: '🧩' },
+    { k: 'paraphrase',  label: 'Paraphrase',         emo: '🔁' },
+    { k: 'mistake',     label: 'Mistakes',           emo: '❌' },
+    { k: 'tips',        label: 'IELTS Tips',         emo: '🎯' },
+    { k: 'general',     label: 'General Notes',      emo: '📝' }
   ];
   const TYPE_MAP = Object.fromEntries(NOTE_TYPES.map(t => [t.k, t]));
 
@@ -40,8 +41,8 @@
     btn.type = 'button';
     btn.style.padding = '7px 14px';
     btn.style.fontSize = '13px';
-    btn.innerHTML = '＋ Quick Add Note';
-    btn.onclick = () => openQuickAddModal('ideas');
+    btn.innerHTML = '＋ Lưu nhanh';
+    btn.onclick = () => openQuickAddModal('vocabulary');
     headerRight.insertBefore(btn, headerRight.firstChild);
   }
 
@@ -147,6 +148,35 @@
         <div class="field full"><label>Example Sentence</label><textarea id="nfEx" rows="2">${esc(n.example || '')}</textarea></div>
         <div class="field full"><label>Collocations</label><input id="nfCol" value="${esc(n.idioms || '')}" placeholder="VD: mitigate the effects of, mitigate risk"></div>
         <div class="field full"><label>Personal Notes</label><textarea id="nfNotes" rows="2">${esc(n.notes || '')}</textarea></div>
+      `;
+    }
+    if (type === 'collocation') {
+      return `
+        <div class="field full"><label>Collocation / Idiom *</label><input id="nfMain" value="${esc(n.phrase || '')}" placeholder="VD: take something for granted, break the ice"></div>
+        <div class="field full"><label>Vietnamese Meaning (tùy chọn — không tự dịch)</label><input id="nfMean" value="${esc(n.meaning || '')}"></div>
+        <div class="field full"><label>Example Sentence</label><textarea id="nfEx" rows="2">${esc(n.example || '')}</textarea></div>
+        <div class="field full"><label>Context & Personal Notes</label><textarea id="nfNotes" rows="2">${esc(n.notes || '')}</textarea></div>
+      `;
+    }
+    if (type === 'paraphrase') {
+      return `
+        <div class="field"><label>Original Phrase *</label><input id="nfMain" value="${esc(n.mainIdea || '')}" placeholder="VD: have less money"></div>
+        <div class="field"><label>Alternative Expression *</label><input id="nfCol" value="${esc(n.vocab || '')}" placeholder="VD: be less wealthy; have a lower income"></div>
+        <div class="field full"><label>Meaning / Usage Difference</label><input id="nfExp" value="${esc(n.explanation || '')}"></div>
+        <div class="field full"><label>Example Sentence</label><textarea id="nfEx" rows="2">${esc(n.example || '')}</textarea></div>
+      `;
+    }
+    if (type === 'mistake') {
+      return `
+        <div class="field full"><label>Original Answer (Câu / đáp án sai) *</label><textarea id="nfMain" rows="2" placeholder="Nhập câu hoặc đáp án bạn đã làm sai...">${esc(n.mainIdea || '')}</textarea></div>
+        <div class="field full"><label>Corrected Answer (Đáp án đúng) *</label><textarea id="nfEx" rows="2" placeholder="Nhập phiên bản đúng...">${esc(n.example || '')}</textarea></div>
+        <div class="field full"><label>Explanation (Giải thích & rút kinh nghiệm)</label><textarea id="nfExp" rows="2">${esc(n.explanation || '')}</textarea></div>
+      `;
+    }
+    if (type === 'general') {
+      return `
+        <div class="field full"><label>Title / Tiêu đề *</label><input id="nfMain" value="${esc(n.title || '')}" placeholder="Tiêu đề ghi chú..."></div>
+        <div class="field full"><label>Content / Ghi chú cá nhân</label><textarea id="nfNotes" rows="4">${esc(n.notes || '')}</textarea></div>
       `;
     }
     if (type === 'sentence') {
@@ -258,10 +288,10 @@
     const source = g('nfSource') || 'IELTS Notebook';
     const nowIso = new Date().toISOString();
 
-    if (type === 'vocabulary' || type === 'sentence') {
+    if (type === 'vocabulary' || type === 'collocation' || type === 'sentence') {
       const phrase = g('nfMain');
       if (!phrase) return SWM.toast('Hãy nhập nội dung chính trước khi lưu.', 'err');
-      const tagStr = tags.map(t => '#' + t.replace(/^#/, '')).join(' ');
+      const tagStr = [...tags, ...(type === 'collocation' ? ['Collocation'] : [])].map(t => '#' + t.replace(/^#/, '')).join(' ');
       const notesJoined = [g('nfNotes'), tagStr].filter(Boolean).join(' ');
       const existing = items.find(x => norm(x.phrase) === norm(phrase) && x.lang === 'en');
       if (existing) {
@@ -271,12 +301,13 @@
         if (topics[0]) existing.topic = topics[0];
         existing.updatedAt = nowIso;
         persist(); send(existing);
-        SWM.toast('Đã cập nhật mục có sẵn trong Vocabulary Notes ♡', 'ok');
+        SWM.toast('Mục đã tồn tại — đã cập nhật ghi chú vào Vocabulary ♡', 'ok');
       } else {
         const entry = {
           id: makeId(),
           lang: detect(phrase) || 'en',
           kind: type === 'sentence' ? 'Mẫu câu' : 'Từ / cụm từ',
+          vtype: type === 'collocation' ? 'colloc' : undefined,
           phrase,
           pronunciation: g('nfPron'),
           meaning: g('nfMean'),
@@ -293,38 +324,53 @@
         };
         items.unshift(entry);
         persist(); send(entry);
-        SWM.toast(`Đã lưu ${type === 'sentence' ? 'Sentence' : 'Vocabulary'} Note ♡`, 'ok');
+        SWM.toast(`Đã lưu ${TYPE_MAP[type]?.label || 'Note'} vào Vocabulary ♡`, 'ok');
       }
       nbDlg.close();
       render();
       return;
     }
 
-    // Structured IELTS Notes (Ideas / Writing / Speaking / Tips / Grammar)
+    // Structured Knowledge Base Notes (Speaking / Writing / Grammar / Paraphrase / Mistakes / Tips / General)
     const mainVal = g('nfMain') || g('nfQ');
     if (!mainVal) return SWM.toast('Hãy nhập nội dung chính trước khi lưu.', 'err');
     const linkPhrase = g('nfLinkWord');
     const linkedWord = linkPhrase ? items.find(x => norm(x.phrase) === norm(linkPhrase)) : null;
 
     const list = SWM.getNotes();
+    // Duplicate check for structured notes
+    if (!editNote) {
+      const dup = list.find(x => x.type === type && norm(x.title || x.mainIdea || '') === norm(mainVal));
+      if (dup) {
+        dup.explanation = g('nfExp') || dup.explanation;
+        dup.example = g('nfEx') || dup.example;
+        dup.notes = g('nfNotes') || dup.notes;
+        dup.updatedAt = nowIso;
+        SWM.saveNotes(list);
+        nbDlg.close();
+        SWM.toast('Ghi chú đã tồn tại — đã cập nhật nội dung mới ♡', 'ok');
+        render();
+        return;
+      }
+    }
     const rec = {
       id: editNote ? editNote.id : ('nb-' + Date.now()),
       type,
-      title: g('nfQ') || g('nfMain').slice(0, 90),
+      title: type === 'paraphrase' ? `${g('nfMain')} ↔ ${g('nfCol')}` : (g('nfQ') || g('nfMain').slice(0, 90)),
       skill,
       topics,
       tags,
       source,
       question: g('nfQ'),
       questionType: g('nfSubType'),
-      mainIdea: (type === 'ideas' || type === 'writing' || type === 'speaking') ? g('nfMain') : '',
+      mainIdea: g('nfMain'),
       strategy: type === 'tips' ? g('nfMain') : '',
       structure: type === 'grammar' ? g('nfMain') : '',
-      explanation: type === 'ideas' ? g('nfExp') : '',
+      explanation: g('nfExp'),
       steps: type === 'tips' ? g('nfExp') : '',
       usage: type === 'grammar' ? g('nfExp') : '',
       example: g('nfEx'),
-      vocab: g('nfVoc'),
+      vocab: g('nfVoc') || g('nfCol'),
       teacherNotes: type === 'tips' ? g('nfNotes') : '',
       notes: type !== 'tips' ? g('nfNotes') : '',
       linkedWordIds: linkedWord ? [linkedWord.id] : (editNote?.linkedWordIds || []),
@@ -543,5 +589,9 @@
   });
 
   SWM.registerView('notebook', renderNotebook);
-  window.SWMNotebook = { openQuickAdd: openQuickAddModal, openTopic: tp => { nbTab = 'topics'; activeTopicHub = tp; setView('notebook'); } };
+  window.SWMNotebook = {
+    openQuickAdd: openQuickAddModal,
+    openTopic: tp => { nbTab = 'topics'; activeTopicHub = tp; setView('notebook'); },
+    openFilterType: t => { fType = t; nbTab = 'all'; setView('notebook'); }
+  };
 })();

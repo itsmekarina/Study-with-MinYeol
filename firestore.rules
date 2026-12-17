@@ -1,0 +1,222 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — StudywithMinYeol
+// ===============================================================
+//
+// 1. Subcollections: users/{userId}/{collection}/{docId}
+//    Allowed collections (11):
+//      items, notes, blogs, planner, dictation, ielts, journal, languages, legacy,
+//      structures, confusing
+//    Document ID: {storeKey}__{sanitizedRecordId} (length 1..128)
+//    Fields:
+//      - id: string (required, immutable, must equal docId, length 1..128)
+//      - storeKey: string (required, immutable, length 1..64)
+//      - data: map (required, max 100 top-level keys) - record payload
+//      - createdAt: string (required, ISO timestamp, length 1..64, immutable on active updates)
+//      - updatedAt: string (required, ISO timestamp, length 1..64)
+//      - deviceId: string (required, length 1..64)
+//      - deleted: bool (required) - tombstone flag
+//      - deletedAt: string | null (required; null when deleted == false, string 1..64 when deleted == true)
+//      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
+//
+// 2. Meta Documents: users/{userId}/meta/{metaId}
+//    Allowed Document IDs: 'profile', 'maps'
+//    Fields:
+//      - updatedAt: string (required, ISO timestamp, length 1..64)
+//      - deviceId: string (required, length 1..64)
+//      - stores: map (required, max 20 top-level store keys)
+//      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Strict single-owner access for a personal Firebase Spark Plan app:
+    // requires an authenticated, email-verified user matching both the
+    // userId path segment and the owner's personal email address.
+    function isOwner(userId) {
+      return isAuthenticated() &&
+             request.auth.uid == userId &&
+             // Replace 'maithuatwork@gmail.com' below if you ever change your personal email.
+             request.auth.token.email == 'maithuatwork@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields (prevents schema pollution)
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate non-empty bounded string
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate optional serverUpdatedAt on create (must be serverTimestamp())
+    function isValidServerTimestampCreate(data) {
+      return !('serverUpdatedAt' in data) ||
+             (data.serverUpdatedAt is timestamp && data.serverUpdatedAt == request.time);
+    }
+
+    // Validate optional serverUpdatedAt on update (serverTimestamp() or unchanged)
+    function isValidServerTimestampUpdate(data, existing) {
+      return !('serverUpdatedAt' in data) ||
+             (data.serverUpdatedAt is timestamp &&
+              (data.serverUpdatedAt == request.time ||
+               ('serverUpdatedAt' in existing && data.serverUpdatedAt == existing.serverUpdatedAt)));
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidRecord(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'storeKey',
+               'data',
+               'createdAt',
+               'updatedAt',
+               'deviceId',
+               'deleted',
+               'deletedAt',
+               'serverUpdatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'storeKey',
+               'data',
+               'createdAt',
+               'updatedAt',
+               'deviceId',
+               'deleted',
+               'deletedAt'
+             ]) &&
+             isBoundedString(data.id, 1, 128) &&
+             data.id == docId &&
+             isBoundedString(data.storeKey, 1, 64) &&
+             data.data is map &&
+             data.data.size() <= 100 &&
+             isBoundedString(data.createdAt, 1, 64) &&
+             isBoundedString(data.updatedAt, 1, 64) &&
+             isBoundedString(data.deviceId, 1, 64) &&
+             data.deleted is bool &&
+             (
+               (data.deleted == false && data.deletedAt == null) ||
+               (data.deleted == true && isBoundedString(data.deletedAt, 1, 64))
+             );
+    }
+
+    function isImmutableRecordFieldsPreserved(newData, existingData) {
+      return newData.id == existingData.id &&
+             newData.storeKey == existingData.storeKey &&
+             // Preserve createdAt on active record updates; allow tombstone/restore merges
+             (existingData.deleted == true ||
+              newData.deleted == true ||
+              newData.createdAt == existingData.createdAt);
+    }
+
+    function isValidMeta(data) {
+      return hasOnlyAllowedFields(data, [
+               'updatedAt',
+               'deviceId',
+               'stores',
+               'serverUpdatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'updatedAt',
+               'deviceId',
+               'stores'
+             ]) &&
+             isBoundedString(data.updatedAt, 1, 64) &&
+             isBoundedString(data.deviceId, 1, 64) &&
+             data.stores is map &&
+             data.stores.size() <= 20;
+    }
+
+    // ===============================================================
+    // User-Scoped Collections
+    // ===============================================================
+
+    match /users/{userId} {
+
+      // 1. Learning Record Subcollections
+      match /{collectionName}/{docId} {
+        function isAllowedRecordCollection() {
+          return collectionName in [
+            'items',
+            'notes',
+            'blogs',
+            'planner',
+            'dictation',
+            'ielts',
+            'journal',
+            'languages',
+            'legacy',
+            'structures',
+            'confusing'
+          ];
+        }
+
+        allow read: if isAllowedRecordCollection() && isOwner(userId);
+
+        allow create: if isAllowedRecordCollection() &&
+                         isOwner(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isAllowedRecordCollection() &&
+                         isOwner(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        allow delete: if isAllowedRecordCollection() && isOwner(userId);
+      }
+
+      // 2. Meta Documents ('profile' and 'maps')
+      match /meta/{metaId} {
+        function isAllowedMetaDoc() {
+          return metaId in ['profile', 'maps'];
+        }
+
+        allow read: if isAllowedMetaDoc() && isOwner(userId);
+
+        allow create: if isAllowedMetaDoc() &&
+                         isOwner(userId) &&
+                         isValidMeta(request.resource.data) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isAllowedMetaDoc() &&
+                         isOwner(userId) &&
+                         isValidMeta(request.resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        allow delete: if isAllowedMetaDoc() && isOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny Everything Else
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
