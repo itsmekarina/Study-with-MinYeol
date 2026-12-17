@@ -48,6 +48,11 @@
     });
     navigator.serviceWorker.getRegistration().then(reg => {
       if (!reg) return;
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && navigator.onLine) reg.update().catch(() => {});
+      });
+      window.addEventListener('online', () => reg.update().catch(() => {}));
       if (reg.waiting) { waitingWorker = reg.waiting; updBar.classList.remove('hidden'); }
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;

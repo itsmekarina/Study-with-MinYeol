@@ -594,7 +594,7 @@
         <div class="notice" style="margin-bottom:10px">
           Dán <b>firebaseConfig</b> (JSON) từ Firebase Console → Project Settings → Your apps (Web). Chỉ dùng <b>Authentication + Cloud Firestore</b> trong gói miễn phí Spark Plan (không bật Billing).
         </div>
-        <textarea id="fbCfgIn" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+        <textarea id="fbCfgIn" rows="4" placeholder='{"apiKey":"...","authDomain":"study-with-min-yeol.firebaseapp.com","projectId":"study-with-min-yeol","storageBucket":"study-with-min-yeol.firebasestorage.app","messagingSenderId":"...","appId":"..."}'></textarea>
         <div class="formactions"><button type="button" id="fbSaveCfg">💾 Lưu cấu hình Firebase</button></div>
       ` : !currentUser ? `
         <div class="notice" style="margin-bottom:10px">
@@ -617,7 +617,7 @@
           ${mig ? `<br>📦 <b>Migration:</b> ${mig.uploaded}/${mig.expected} bản ghi (${esc((mig.migratedAt || '').slice(0, 19).replace('T', ' '))})` : ''}
         </div>
         <div class="row">
-          ${!currentUser.emailVerified ? '<button type="button" id="fbVerifyEmailBtn">✉️ Gửi email xác minh</button>' : `<button type="button" id="fbMigrateBtn">☁️ Chuyển ${total} bản ghi hiện có lên Firestore</button><button type="button" class="soft" id="fbFullPullBtn">⬇️ Đồng bộ đầy đủ từ Cloud</button>`}
+          ${!currentUser.emailVerified ? '<button type="button" id="fbVerifyEmailBtn">✉️ Gửi email xác minh</button>' : `${mig ? '<span class="pill">✅ Đã chuyển dữ liệu lần đầu</span>' : `<button type="button" id="fbMigrateBtn">☁️ Chuyển ${total} bản ghi hiện có lên Firestore</button>`}<button type="button" class="soft" id="fbFullPullBtn">⬇️ Đồng bộ đầy đủ từ Cloud</button>`}
           ${preBak && preBak.stores ? '<button type="button" class="secondary" id="fbRestorePreBak">♻️ Khôi phục backup trước Migration</button>' : ''}
           <button type="button" class="secondary" id="fbLogoutBtn">🚪 Đăng xuất</button>
         </div>
