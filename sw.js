@@ -1,5 +1,5 @@
 /* StudywithMinYeol PWA Service Worker — Safe Static Shell Cache & Versioned Updates */
-const SWM_CACHE = 'sm-v29';
+const SWM_CACHE = 'sm-v30';
 const APP_SHELL = [
   './',
   './index.html',

@@ -1133,6 +1133,15 @@
             <div class="chips" style="margin:0">${matchedVocabs.map(v => `<button type="button" class="chip syn" data-jump-vocab="${escH(v.id)}">📘 ${escH(v.phrase)}</button>`).join('')}</div>
           </div>
         ` : ''}
+
+        ${x.sourceBlogId ? `
+          <div class="sec swm-linked-box">
+            <div class="row" style="justify-content:space-between;align-items:center">
+              <span class="small">📝 Nguồn Blog: <b>${escH(x.sourceBlogTitle || x.title || 'Bài Blog gốc')}</b></span>
+              <button type="button" class="soft" style="padding:5px 10px;font-size:12px" data-view-orig-blog="${escH(x.sourceBlogId)}">📖 View Original Blog</button>
+            </div>
+          </div>
+        ` : ''}
       `;
 
       // Inject right before the final action row
@@ -1146,6 +1155,14 @@
   document.addEventListener('click', e => {
     const openTts = e.target.closest('[data-open-tts]');
     if (openTts && window.SWM_TTS) { SWM_TTS.openSettings(); return; }
+
+    const origBlogBtn = e.target.closest('[data-view-orig-blog]');
+    if (origBlogBtn && window.SWM_BLOG) {
+      const d = document.getElementById('dlg');
+      if (d && d.open) d.close();
+      SWM_BLOG.openBlog(origBlogBtn.dataset.viewOrigBlog);
+      return;
+    }
 
     const strOpen = e.target.closest('[data-str-open]');
     if (strOpen) { openStructureDetail(strOpen.dataset.strOpen); return; }
