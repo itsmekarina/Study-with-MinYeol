@@ -15,6 +15,7 @@
   const FB_PENDING_KEY = 'swmFbPendingStoresV1';
   const FB_LAST_FULL_KEY = 'swmFbLastFullSyncV1';
   const FB_CREATED_AT_KEY = 'swmFbCreatedAtV1';
+  const FB_HYDRATION_KEY = 'swmFbHydrationV1';
   const TOMBSTONE_KEY = 'swmTombstonesV1';
   const DEVICE_KEY = 'swmDeviceIdV1';
   const CONFLICT_KEY = 'swmConflictsV1';
@@ -23,6 +24,20 @@
   const RETRY_BACKOFF_MS = [5000, 15000, 30000, 60000];
   let retryAttempt = 0;
   let retryTimer = null;
+  let lastSyncError = '';
+  let hydratedColsThisSession = new Set();
+
+  // Official 8 Firebase Sync States (sole source of truth for #swmSyncPill)
+  const SYNC_LABELS = {
+    local:          '💾 Đã lưu trên thiết bị',
+    authenticating: '🔐 Đang xác thực tài khoản',
+    loading:        '☁️ Đang tải dữ liệu Firebase',
+    syncing:        '☁️ Đang đồng bộ Firebase...',
+    synced:         '☁️ Đã đồng bộ Firebase',
+    pending:        '🕓 Có thay đổi đang chờ đồng bộ',
+    offline:        '📴 Offline – dữ liệu vẫn được lưu trên thiết bị',
+    error:          '⚠️ Firebase chưa đồng bộ được – đang thử lại'
+  };
 
   const ARRAY_STORE_COLLECTION = {
     englishPocketV3:  'items',
@@ -175,16 +190,110 @@
   }
   window.addEventListener('online', () => { retryAttempt = 0; flushPendingStores(); });
 
-  let lastSyncStatusText = '💾 Đã lưu trên thiết bị';
-  function setPill(state, text) {
+  function getHydration() {
+    return safeParse(rawGetItem.call(localStorage, FB_HYDRATION_KEY), { hydrated: false, lastSyncAt: '' });
+  }
+  function saveHydration(patch) {
+    const next = Object.assign(getHydration(), patch || {});
+    rawSetItem.call(localStorage, FB_HYDRATION_KEY, JSON.stringify(next));
+    return next;
+  }
+  function isCloudHydrated() { return !!getHydration().hydrated; }
+
+  // Ensure sole Firebase Sync Status pill exists in header
+  function ensureSyncPill() {
+    let pill = document.getElementById('swmSyncPill');
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'swmSyncPill';
+      pill.type = 'button';
+      pill.className = 'swm-sync-pill';
+      pill.title = 'Trạng thái đồng bộ Firebase (nhấn để xem chi tiết)';
+      const hdrRight = document.querySelector('header .header-right');
+      if (hdrRight) hdrRight.insertBefore(pill, hdrRight.firstChild);
+    }
+    pill.onclick = openSyncStatusModal;
+    return pill;
+  }
+
+  let lastSyncState = 'local';
+  let lastSyncStatusText = SYNC_LABELS.local;
+  function setPill(state, customText = '') {
+    lastSyncState = state;
+    const text = customText || SYNC_LABELS[state] || SYNC_LABELS.local;
     lastSyncStatusText = text;
-    const pill = document.getElementById('swmSyncPill');
+    const pill = ensureSyncPill();
     if (!pill) return;
     pill.dataset.state = state;
     pill.textContent = text;
     const admStat = document.getElementById('swmAdmSyncState');
     if (admStat) admStat.textContent = text;
   }
+
+  function openSyncStatusModal() {
+    let dlg = document.getElementById('swmSyncStatusDlg');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'swmSyncStatusDlg';
+      dlg.className = 'swm-admin-dlg';
+      dlg.addEventListener('close', () => { dlg.innerHTML = ''; });
+      document.body.appendChild(dlg);
+    }
+    const cfg = getFirebaseConfig();
+    const hyd = getHydration();
+    const pendingCnt = getPendingStores().size;
+    const isSignedIn = !!(currentUser && currentUser.emailVerified);
+
+    dlg.innerHTML = `
+      <div class="d-head">
+        <h3 style="margin:0;color:var(--accent,#A52A42)">☁️ Trạng thái đồng bộ Firebase</h3>
+        <button type="button" class="icon" id="ssCloseBtn" aria-label="Đóng">✕</button>
+      </div>
+      <div class="swm-admin-card" style="margin-top:10px">
+        <div><b>Trạng thái hiện tại:</b> ${esc(lastSyncStatusText)}</div>
+        <div><b>Firebase Project:</b> <code>${esc(cfg ? cfg.projectId : 'Chưa cấu hình')}</code> · Spark Plan</div>
+        <div><b>Xác thực:</b> ${isSignedIn ? '✅ Đã đăng nhập' : (currentUser ? '⚠️ Cần xác minh email' : '💾 Chưa đăng nhập (đang dùng Local Cache)')}</div>
+        ${isSignedIn ? `<div><b>Tài khoản:</b> ${esc(currentUser.email || '')}</div>` : ''}
+        <div><b>Đồng bộ thành công gần nhất:</b> ${hyd.lastSyncAt ? esc(hyd.lastSyncAt.slice(0, 19).replace('T', ' ')) : 'Chưa có'}</div>
+        <div><b>Thay đổi đang chờ đẩy (Pending):</b> ${pendingCnt} kho dữ liệu</div>
+        <div><b>Cloud Hydration:</b> ${hyd.hydrated ? '✅ Đã hoàn tất' : (isSignedIn ? '⏳ Đang tải từ Firestore...' : '💾 Đang dùng dữ liệu local')}</div>
+        ${lastSyncError ? `<div style="color:#B22D45"><b>Lỗi gần nhất:</b> ${esc(lastSyncError)}</div>` : ''}
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:14px">
+        ${isSignedIn ? '<button type="button" id="ssRetryBtn">🔄 Retry Sync</button>' : '<span class="small">Dữ liệu local luôn hiển thị tức thì.</span>'}
+        <button type="button" class="secondary" id="ssCloseBtn2">Đóng</button>
+      </div>
+    `;
+    dlg.querySelector('#ssCloseBtn').onclick = dlg.querySelector('#ssCloseBtn2').onclick = () => dlg.close();
+    const retryBtn = dlg.querySelector('#ssRetryBtn');
+    if (retryBtn) {
+      retryBtn.onclick = async () => {
+        lastSyncError = '';
+        setPill('syncing');
+        await flushPendingStores();
+        if (!unsubscribers.length && currentUser) startIncrementalListeners(currentUser.uid);
+        dlg.close();
+        SWM.toast('Đã kích hoạt đồng bộ lại với Firebase ♡', 'ok');
+      };
+    }
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // Record immediate local-first bootstrap timing (UI already rendered from localStorage!)
+  if (window.SWM_PERF) {
+    window.SWM_PERF.localBootstrapMs = Math.round(performance.now() - window.SWM_PERF.navStart);
+  }
+  setPill(navigator.onLine ? 'local' : 'offline');
+  window.addEventListener('offline', () => setPill('offline'));
+  window.addEventListener('online', () => {
+    retryAttempt = 0;
+    if (currentUser && currentUser.emailVerified) {
+      setPill(getPendingStores().size ? 'syncing' : 'synced');
+      flushPendingStores();
+    } else {
+      setPill('local');
+    }
+  });
 
   function safeParse(raw, fb) {
     try { return raw == null ? fb : JSON.parse(raw); } catch (_) { return fb; }
@@ -242,6 +351,9 @@
         const m = await loadFirebaseSdk();
         if (!fbApp) {
           fbApp = m.getApps().length ? m.getApps()[0] : m.initializeApp(cfg);
+          if (window.SWM_PERF && !window.SWM_PERF.firebaseSdkInitMs) {
+            window.SWM_PERF.firebaseSdkInitMs = Math.round(performance.now() - window.SWM_PERF.navStart);
+          }
           // Initialize Auth strictly once with durable persistence (IndexedDB -> LocalStorage) for PC & iPhone PWA
           if (!fbAuth) {
             try {
@@ -262,20 +374,25 @@
             fbDb = m.getFirestore(fbApp);
           }
 
+          if (navigator.onLine && isCloudHydrated()) setPill('authenticating');
+
           m.onAuthStateChanged(fbAuth, user => {
+            if (window.SWM_PERF && !window.SWM_PERF.authRestoreMs) {
+              window.SWM_PERF.authRestoreMs = Math.round(performance.now() - window.SWM_PERF.navStart);
+            }
             currentUser = user;
             stopListeners();
             if (user) {
               if (!user.emailVerified) {
-                setPill('local', '💾 Đã lưu trên thiết bị');
+                setPill('local');
               } else {
-                setPill('syncing', '☁️ Đang đồng bộ...');
+                setPill(navigator.onLine ? (isCloudHydrated() ? 'syncing' : 'loading') : 'offline');
                 startIncrementalListeners(user.uid);
-                flushPendingStores();
+                if (isCloudHydrated()) flushPendingStores();
               }
             } else {
-              // Keep public UI discreet when signed out (no Firebase hint exposed)
-              setPill('local', '💾 Đã lưu trên thiết bị');
+              // Signed out: keep 100% of local data intact, never delete cache, show clean 'local' state
+              setPill(navigator.onLine ? 'local' : 'offline');
             }
             if (adminDlg && adminDlg.open) renderAdminModal();
           });
@@ -323,9 +440,22 @@
       const qRef = safeSince ? m.query(colRef, m.where('updatedAt', '>=', safeSince)) : colRef;
 
       const unsub = m.onSnapshot(qRef, { includeMetadataChanges: true }, snap => {
+        // Track server-confirmed cloud hydration per collection (never delete local data on incomplete cache snapshot)
+        if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+          hydratedColsThisSession.add(colName);
+          if (hydratedColsThisSession.size >= UNIQUE_COLLECTIONS.length) {
+            const wasHydrated = isCloudHydrated();
+            saveHydration({ hydrated: true, lastSyncAt: new Date().toISOString() });
+            if (window.SWM_PERF && !window.SWM_PERF.cloudHydrationMs) {
+              window.SWM_PERF.cloudHydrationMs = Math.round(performance.now() - window.SWM_PERF.navStart);
+            }
+            if (!wasHydrated) flushPendingStores();
+          }
+        }
         if (snap.empty) {
-          if (!navigator.onLine) setPill('offline', '📴 Offline – tự đồng bộ khi có mạng');
-          else setPill('synced', '✅ Đã đồng bộ Firebase');
+          if (!navigator.onLine) setPill('offline');
+          else if (getPendingStores().size) setPill('pending');
+          else setPill('synced');
           return;
         }
         const byStore = {};
@@ -386,8 +516,9 @@
             } else if (curJson !== remJson) {
               const curDev = String(cur.deviceId || localDev);
               const remDev = String(rd.deviceId || payload.deviceId || '');
-              // Deterministic tie-breaker when tRem === tLoc (same millisecond on PC & iPhone)
-              const remoteWins = (tRem > tLoc) || (tRem === tLoc && remDev > curDev);
+              const hasLocalPending = getPendingStores().has(storeKey);
+              // Protect unconfirmed local pending edits from being blindly overwritten by cloud!
+              const remoteWins = !hasLocalPending && ((tRem > tLoc) || (tRem === tLoc && remDev > curDev));
               if (remoteWins) {
                 if (curDev !== remDev) {
                   conflicts.unshift({
@@ -428,13 +559,19 @@
         });
         isApplyingCloud = false;
 
-        if (!navigator.onLine) setPill('offline', '📴 Offline – tự đồng bộ khi có mạng');
-        else if (snap.metadata.hasPendingWrites) setPill('syncing', '☁️ Đang đồng bộ Firebase...');
-        else setPill('synced', '✅ Đã đồng bộ Firebase');
+        if (!navigator.onLine) setPill('offline');
+        else if (snap.metadata.hasPendingWrites) setPill('syncing');
+        else if (getPendingStores().size) setPill('pending');
+        else {
+          lastSyncError = '';
+          saveHydration({ lastSyncAt: new Date().toISOString() });
+          setPill('synced');
+        }
 
         if (uiDirty && typeof render === 'function') render();
       }, err => {
-        setPill('error', '⚠️ Bị từ chối quyền hoặc lỗi mạng');
+        lastSyncError = err && err.message ? err.message : 'Lỗi kết nối Firestore';
+        setPill('error');
       });
       unsubscribers.push(unsub);
     });
@@ -497,6 +634,8 @@
     if (!colName) return;
     const arr = safeParse(rawGetItem.call(localStorage, storeKey), []);
     if (!Array.isArray(arr)) return;
+    // Guard for new devices: never push an empty array before initial cloud hydration completes!
+    if (!arr.length && !isCloudHydrated()) return;
 
     const currentIds = new Set();
     const ops = [];
@@ -568,10 +707,13 @@
       }
       clearStorePending(storeKey);
       retryAttempt = 0;
-      if (navigator.onLine) setPill('synced', '✅ Đã đồng bộ Firebase');
-    } catch (_) {
+      lastSyncError = '';
+      saveHydration({ lastSyncAt: new Date().toISOString() });
+      if (navigator.onLine) setPill(getPendingStores().size ? 'pending' : 'synced');
+    } catch (err) {
+      lastSyncError = err && err.message ? err.message : 'Lỗi ghi Firestore';
       markStorePending(storeKey);
-      setPill('error', '⚠️ Đồng bộ thất bại – sẽ thử lại');
+      setPill(navigator.onLine ? 'error' : 'offline');
       scheduleRetry();
     }
   }
@@ -579,11 +721,15 @@
   const prevSetItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
     prevSetItem.call(this, key, value);
-    if (this === localStorage && !isApplyingCloud && currentUser && currentUser.emailVerified && (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key])) {
-      markStorePending(key);
-      setPill('saving', '⏳ Đang lưu...');
-      if (pushTimers[key]) clearTimeout(pushTimers[key]);
-      pushTimers[key] = setTimeout(() => pushStoreDiff(key), 2500);
+    if (this === localStorage && !isApplyingCloud && (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key])) {
+      if (currentUser && currentUser.emailVerified) {
+        markStorePending(key);
+        setPill(navigator.onLine ? 'pending' : 'offline');
+        if (pushTimers[key]) clearTimeout(pushTimers[key]);
+        pushTimers[key] = setTimeout(() => pushStoreDiff(key), 2500);
+      } else {
+        setPill(navigator.onLine ? 'local' : 'offline');
+      }
     }
   };
 
@@ -941,12 +1087,18 @@
     };
   }
 
-  initFirebase();
+  // Deferred non-blocking Firebase initialization so Local-First UI paints instantaneously!
+  const deferInit = () => { initFirebase(); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(deferInit, { timeout: 600 });
+  else setTimeout(deferInit, 80);
+
   window.SWMFirebase = {
     initFirebase,
     openAdminModal,
+    openSyncStatusModal,
     migrateAllLocalToFirestore,
     countLocalRecords,
+    getHydration,
     getUser: () => currentUser,
     resolveRecordCreatedAt
   };
