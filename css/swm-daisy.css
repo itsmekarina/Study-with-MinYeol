@@ -1148,3 +1148,11 @@ html[data-theme="dark"] .swm-sync-pill[data-state="synced"] { color: #AEE3B6; }
   .swm-vhub-tab{padding:7px 11px;font-size:12.5px}
   #swmHubDlg input,#swmHubDlg select,#swmHubDlg textarea,#swmTtsDlg input,#swmTtsDlg select{font-size:16px}
 }
+
+
+/* ===== v27.1: Hidden Admin Modal (Pastel Pink & Cream Theme) ===== */
+.swm-admin-dlg{width:min(460px,92vw);max-height:88vh;overflow:auto;border:1.5px solid var(--swm-border);border-radius:22px;padding:20px;background:linear-gradient(180deg,#FFF9F7 0%,#FCEBED 100%);color:var(--swm-ink);box-shadow:0 20px 50px rgba(165,42,66,.2)}
+.swm-admin-dlg::backdrop{background:rgba(59,42,46,.32);backdrop-filter:blur(4px)}
+.swm-admin-card{background:#fff;border:1px solid var(--swm-border);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.5}
+.swm-admin-dlg input{background:#fff;font-size:16px}
+header .brand{user-select:none;-webkit-user-select:none;cursor:pointer}

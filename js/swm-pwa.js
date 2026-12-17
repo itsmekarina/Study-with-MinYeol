@@ -1,6 +1,6 @@
 /* ===== StudywithMinYeol: PWA Lifecycle, Offline Indicator & iPhone Native UX ===== */
 (() => {
-  const APP_VERSION = 'sm-v27';
+  const APP_VERSION = 'sm-v27.1';
   const isStandalone = Boolean(
     window.navigator.standalone === true ||
     (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)

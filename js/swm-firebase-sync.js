@@ -128,11 +128,15 @@
   }
   window.addEventListener('online', () => { retryAttempt = 0; flushPendingStores(); });
 
+  let lastSyncStatusText = '💾 Đã lưu trên thiết bị';
   function setPill(state, text) {
+    lastSyncStatusText = text;
     const pill = document.getElementById('swmSyncPill');
     if (!pill) return;
     pill.dataset.state = state;
     pill.textContent = text;
+    const admStat = document.getElementById('swmAdmSyncState');
+    if (admStat) admStat.textContent = text;
   }
 
   function safeParse(raw, fb) {
@@ -166,45 +170,77 @@
     return fbMod;
   }
 
-  async function initFirebase() {
-    const cfg = getFirebaseConfig();
-    if (!cfg) { renderFirebasePanel(); return false; }
+  async function ensureAuthPersistence() {
+    if (!fbAuth || !fbMod || !fbMod.setPersistence) return;
     try {
-      const m = await loadFirebaseSdk();
-      if (!fbApp) {
-        fbApp = m.getApps().length ? m.getApps()[0] : m.initializeApp(cfg);
-        fbAuth = m.getAuth(fbApp);
-        try {
-          fbDb = m.initializeFirestore(fbApp, {
-            localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() })
-          });
-        } catch (_) {
-          fbDb = m.getFirestore(fbApp);
-        }
-
-        m.onAuthStateChanged(fbAuth, user => {
-          currentUser = user;
-          stopListeners();
-          if (user) {
-            if (!user.emailVerified) {
-              setPill('local', '⚠️ Cần xác minh email Firebase');
-            } else {
-              setPill('syncing', '☁️ Đang đồng bộ Firebase...');
-              startIncrementalListeners(user.uid);
-              flushPendingStores();
-            }
-          } else {
-            setPill('local', '🔐 Chưa đăng nhập Firebase');
-          }
-          renderFirebasePanel();
-        });
+      if (fbMod.indexedDBLocalPersistence) {
+        await fbMod.setPersistence(fbAuth, fbMod.indexedDBLocalPersistence);
+        return;
       }
-      return true;
-    } catch (err) {
-      setPill('error', '⚠️ Lỗi khởi tạo Firebase');
-      renderFirebasePanel('Không thể tải Firebase SDK: ' + err.message);
-      return false;
-    }
+    } catch (_) {}
+    try {
+      if (fbMod.browserLocalPersistence) {
+        await fbMod.setPersistence(fbAuth, fbMod.browserLocalPersistence);
+      }
+    } catch (_) {}
+  }
+
+  let initPromise = null;
+  async function initFirebase() {
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      const cfg = getFirebaseConfig();
+      if (!cfg) return false;
+      try {
+        const m = await loadFirebaseSdk();
+        if (!fbApp) {
+          fbApp = m.getApps().length ? m.getApps()[0] : m.initializeApp(cfg);
+          // Initialize Auth strictly once with durable persistence (IndexedDB -> LocalStorage) for PC & iPhone PWA
+          if (!fbAuth) {
+            try {
+              fbAuth = m.initializeAuth(fbApp, {
+                persistence: [m.indexedDBLocalPersistence, m.browserLocalPersistence].filter(Boolean),
+                popupRedirectResolver: m.browserPopupRedirectResolver
+              });
+            } catch (_) {
+              fbAuth = m.getAuth(fbApp);
+              await ensureAuthPersistence();
+            }
+          }
+          try {
+            fbDb = m.initializeFirestore(fbApp, {
+              localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() })
+            });
+          } catch (_) {
+            fbDb = m.getFirestore(fbApp);
+          }
+
+          m.onAuthStateChanged(fbAuth, user => {
+            currentUser = user;
+            stopListeners();
+            if (user) {
+              if (!user.emailVerified) {
+                setPill('local', '💾 Đã lưu trên thiết bị');
+              } else {
+                setPill('syncing', '☁️ Đang đồng bộ...');
+                startIncrementalListeners(user.uid);
+                flushPendingStores();
+              }
+            } else {
+              // Keep public UI discreet when signed out (no Firebase hint exposed)
+              setPill('local', '💾 Đã lưu trên thiết bị');
+            }
+            if (adminDlg && adminDlg.open) renderAdminModal();
+          });
+        }
+        return true;
+      } catch (err) {
+        initPromise = null;
+        if (adminDlg && adminDlg.open) renderAdminModal('Không thể kết nối dịch vụ: ' + err.message);
+        return false;
+      }
+    })();
+    return initPromise;
   }
 
   function stopListeners() {
@@ -569,16 +605,50 @@
     }
   }
 
-  const settingsView = document.getElementById('settingsView');
-  const fbBox = document.createElement('div');
-  fbBox.id = 'swmFirebasePanel';
-  if (settingsView) {
-    const anchor = document.getElementById('swmCloudSyncPanel') || settingsView.querySelector('.notice:last-of-type');
-    settingsView.insertBefore(fbBox, anchor);
+  // ===== Hidden Admin Access (5 consecutive taps/clicks on top-left StudywithMinYeol logo) =====
+  // NOTE: 5-tap gesture ONLY hides the UI from normal Settings. Real security is enforced server-side
+  // by Firebase Authentication + Firestore Security Rules (single verified owner).
+  let adminDlg = null;
+
+  function openAdminModal() {
+    if (!adminDlg) {
+      adminDlg = document.createElement('dialog');
+      adminDlg.id = 'swmAdminDlg';
+      adminDlg.className = 'swm-admin-dlg';
+      adminDlg.addEventListener('close', () => {
+        // Clear sensitive modal DOM when closed so nothing remains in public HTML
+        adminDlg.innerHTML = '';
+      });
+      document.body.appendChild(adminDlg);
+    }
+    renderAdminModal();
+    if (!adminDlg.open) adminDlg.showModal();
   }
 
+  function setupSecretLogoTrigger() {
+    let taps = 0;
+    let lastTap = 0;
+    document.addEventListener('click', e => {
+      const brand = e.target.closest('header .brand');
+      if (!brand) return;
+      const now = Date.now();
+      if (now - lastTap > 2500) taps = 0;
+      taps++;
+      lastTap = now;
+      if (taps >= 5) {
+        taps = 0;
+        openAdminModal();
+      }
+    });
+  }
+  setupSecretLogoTrigger();
+
   function renderFirebasePanel(errMsg = '') {
-    if (!fbBox) return;
+    if (adminDlg && adminDlg.open) renderAdminModal(errMsg);
+  }
+
+  function renderAdminModal(errMsg = '') {
+    if (!adminDlg) return;
     const cfg = getFirebaseConfig();
     const { total } = countLocalRecords();
     const mig = safeParse(rawGetItem.call(localStorage, FB_MIGRATED_KEY), null);
@@ -586,103 +656,179 @@
     const preBak = safeParse(rawGetItem.call(localStorage, 'swmPreFirebaseBackupV1'), null);
     const isIosStandalone = window.navigator.standalone === true;
 
-    fbBox.innerHTML = `
-      <hr style="border:0;border-top:1px solid var(--swm-border);margin:18px 0">
-      <h3>🔥 Firebase Spark Plan (Miễn phí 100% · Không cần thẻ)</h3>
-      ${errMsg ? `<div class="notice" style="margin-bottom:8px;color:#B22D45">⚠️ ${esc(errMsg)}</div>` : ''}
-      ${!cfg ? `
-        <div class="notice" style="margin-bottom:10px">
-          Dán <b>firebaseConfig</b> (JSON) từ Firebase Console → Project Settings → Your apps (Web). Chỉ dùng <b>Authentication + Cloud Firestore</b> trong gói miễn phí Spark Plan (không bật Billing).
+    // BEFORE AUTHENTICATION: Never expose Project ID, owner email, or sync details!
+    if (!currentUser) {
+      adminDlg.innerHTML = `
+        <div class="d-head">
+          <h3 style="margin:0;color:var(--accent,#A52A42)">🌸 Xác thực quản trị</h3>
+          <button type="button" class="icon" id="admCloseBtn" aria-label="Đóng">✕</button>
         </div>
-        <textarea id="fbCfgIn" rows="4" placeholder='{"apiKey":"...","authDomain":"study-with-min-yeol.firebaseapp.com","projectId":"study-with-min-yeol","storageBucket":"study-with-min-yeol.firebasestorage.app","messagingSenderId":"...","appId":"..."}'></textarea>
-        <div class="formactions"><button type="button" id="fbSaveCfg">💾 Lưu cấu hình Firebase</button></div>
-      ` : !currentUser ? `
-        <div class="notice" style="margin-bottom:10px">
-          <b>Dự án:</b> <code>${esc(cfg.projectId)}</code> · Chỉ tài khoản chủ sở hữu được phép đăng nhập (đã khóa đăng ký công khai).
-          ${isIosStandalone ? '<br>💡 <i>Trên iPhone App: dùng Email & Mật khẩu (tạo sẵn 1 lần trong Firebase Console) để đăng nhập ổn định nhất.</i>' : ''}
+        <p class="small" style="margin:6px 0 12px">Đăng nhập tài khoản chủ sở hữu để quản lý đồng bộ đám mây. Phiên đăng nhập được duy trì tự động trên thiết bị này.</p>
+        ${errMsg ? `<div class="notice" style="margin-bottom:10px;color:#B22D45">⚠️ ${esc(errMsg)}</div>` : ''}
+        ${!cfg ? `
+          <div class="notice" style="margin-bottom:10px">Chưa có cấu hình kết nối đám mây. Dán cấu hình Web App (JSON):</div>
+          <textarea id="fbCfgIn" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+          <div class="row" style="justify-content:flex-end;margin-top:10px">
+            <button type="button" id="fbSaveCfg">💾 Lưu cấu hình</button>
+          </div>
+        ` : `
+          <div class="field"><label>Email quản trị</label><input id="fbEmail" type="email" autocomplete="username" placeholder="Nhập email quản trị..."></div>
+          <div class="field"><label>Mật khẩu</label><input id="fbPass" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu..."></div>
+          ${isIosStandalone ? '<p class="small" style="margin:4px 0 8px">💡 Trên iPhone App (PWA): ưu tiên đăng nhập bằng Email & Mật khẩu để duy trì phiên ổn định nhất.</p>' : ''}
+          <div class="row" style="margin-top:12px">
+            <button type="button" id="fbLoginEmail">🔐 Đăng nhập</button>
+            <button type="button" class="soft" id="fbLoginGoogle">🌐 Đăng nhập Google</button>
+          </div>
+        `}
+      `;
+    } else {
+      // AFTER AUTHENTICATION: Show full Admin Firebase Panel
+      adminDlg.innerHTML = `
+        <div class="d-head">
+          <h3 style="margin:0;color:var(--accent,#A52A42)">🌸 Bảng điều khiển quản trị</h3>
+          <button type="button" class="icon" id="admCloseBtn" aria-label="Đóng">✕</button>
         </div>
-        <div class="grid2">
-          <div class="field"><label>Email chủ sở hữu</label><input id="fbEmail" type="email" placeholder="maithuatwork@gmail.com"></div>
-          <div class="field"><label>Mật khẩu</label><input id="fbPass" type="password" placeholder="••••••"></div>
+        ${errMsg ? `<div class="notice" style="margin-bottom:10px;color:#B22D45">⚠️ ${esc(errMsg)}</div>` : ''}
+
+        <div class="swm-admin-card">
+          <div><b>Trạng thái đăng nhập:</b> ${currentUser.emailVerified ? '✅ Đã xác thực (duy trì lâu dài trên thiết bị này)' : '⚠️ Cần xác minh email'}</div>
+          <div><b>Tài khoản:</b> ${esc(currentUser.email || currentUser.uid)}</div>
+          <div><b>Kết nối Firebase:</b> <code>${esc(cfg ? cfg.projectId : '—')}</code> · Spark Free Plan</div>
+          <div><b>Trạng thái đồng bộ:</b> <span id="swmAdmSyncState">${esc(lastSyncStatusText)}</span></div>
+          ${mig ? `<div><b>Migration lần đầu:</b> ✅ ${mig.uploaded}/${mig.expected} bản ghi (${esc((mig.migratedAt || '').slice(0, 19).replace('T', ' '))})</div>` : ''}
         </div>
+
+        <div class="row" style="margin-top:12px">
+          ${!currentUser.emailVerified
+            ? '<button type="button" id="fbVerifyEmailBtn">✉️ Gửi email xác minh</button>'
+            : `${mig ? '<span class="pill">✅ Đã chuyển dữ liệu lần đầu</span>' : `<button type="button" id="fbMigrateBtn">☁️ Chuyển ${total} bản ghi lên Firestore</button>`}<button type="button" class="soft" id="fbFullPullBtn">⬇️ Đồng bộ đầy đủ từ Cloud</button>`}
+        </div>
+
         <div class="row" style="margin-top:10px">
-          <button type="button" id="fbLoginEmail">🔐 Đăng nhập Email</button>
-          <button type="button" class="soft" id="fbLoginGoogle">🌐 Đăng nhập Google</button>
-          <button type="button" class="secondary" id="fbResetCfg">✎ Đổi config</button>
-        </div>
-      ` : `
-        <div class="notice" style="margin-bottom:10px">
-          ${currentUser.emailVerified ? '✅' : '⚠️'} <b>Tài khoản:</b> ${esc(currentUser.email || currentUser.uid)} · <b>Firestore:</b> <code>${esc(cfg.projectId)}</code>
-          ${!currentUser.emailVerified ? '<br><b>Email chưa xác minh:</b> bấm nút gửi email xác minh bên dưới để kích hoạt quyền đọc/ghi Firestore.' : '<br>Đang đồng bộ gia tăng (chỉ tải bản ghi thay đổi) để tiết kiệm tối đa hạn mức miễn phí Spark Plan.'}
-          ${mig ? `<br>📦 <b>Migration:</b> ${mig.uploaded}/${mig.expected} bản ghi (${esc((mig.migratedAt || '').slice(0, 19).replace('T', ' '))})` : ''}
-        </div>
-        <div class="row">
-          ${!currentUser.emailVerified ? '<button type="button" id="fbVerifyEmailBtn">✉️ Gửi email xác minh</button>' : `${mig ? '<span class="pill">✅ Đã chuyển dữ liệu lần đầu</span>' : `<button type="button" id="fbMigrateBtn">☁️ Chuyển ${total} bản ghi hiện có lên Firestore</button>`}<button type="button" class="soft" id="fbFullPullBtn">⬇️ Đồng bộ đầy đủ từ Cloud</button>`}
+          <button type="button" class="secondary" id="admExportJson">📥 Sao lưu JSON thiết bị</button>
           ${preBak && preBak.stores ? '<button type="button" class="secondary" id="fbRestorePreBak">♻️ Khôi phục backup trước Migration</button>' : ''}
-          <button type="button" class="secondary" id="fbLogoutBtn">🚪 Đăng xuất</button>
         </div>
+
         ${conflicts.length ? `
-          <div class="notice" style="margin-top:10px;border-color:#E5A8B3">
-            <b>⚠️ Phát hiện ${conflicts.length} bản ghi xung đột chỉnh sửa đồng thời (PC ↔ iPhone):</b>
+          <div class="notice" style="margin-top:12px;border-color:#E5A8B3">
+            <b>⚠️ ${conflicts.length} bản ghi xung đột chỉnh sửa đồng thời (PC ↔ iPhone):</b>
             <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
               ${conflicts.slice(0, 5).map(cf => `
                 <div class="row" style="justify-content:space-between;align-items:center;font-size:12px">
                   <span><code>${esc(cf.storeKey)}</code> · ${esc(String(cf.recordId).slice(0, 24))} (${esc((cf.savedAt || '').slice(0, 16).replace('T', ' '))})</span>
-                  <button type="button" class="soft" style="padding:3px 9px;font-size:11px" data-restore-cf="${esc(cf.id)}">♻️ Khôi phục bản này</button>
+                  <button type="button" class="soft" style="padding:3px 9px;font-size:11px" data-restore-cf="${esc(cf.id)}">♻️ Khôi phục</button>
                 </div>
               `).join('')}
             </div>
           </div>
         ` : ''}
-      `}
-    `;
 
-    const saveCfgBtn = document.getElementById('fbSaveCfg');
+        <details style="margin-top:12px">
+          <summary class="small" style="cursor:pointer;font-weight:700">⚙️ Cấu hình kết nối nâng cao</summary>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="secondary" id="fbResetCfg">✎ Xóa cấu hình tùy chỉnh</button>
+          </div>
+        </details>
+
+        <div class="row" style="justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--swm-border)">
+          <button type="button" class="danger" id="fbLogoutBtn">🚪 Đăng xuất thiết bị này</button>
+          <button type="button" class="secondary" id="admCloseBtn2">Đóng</button>
+        </div>
+      `;
+    }
+
+    const c1 = adminDlg.querySelector('#admCloseBtn');
+    const c2 = adminDlg.querySelector('#admCloseBtn2');
+    if (c1) c1.onclick = () => adminDlg.close();
+    if (c2) c2.onclick = () => adminDlg.close();
+
+    const saveCfgBtn = adminDlg.querySelector('#fbSaveCfg');
     if (saveCfgBtn) {
-      saveCfgBtn.onclick = () => {
+      saveCfgBtn.onclick = async () => {
         try {
-          const parsed = JSON.parse(document.getElementById('fbCfgIn').value.trim());
+          const parsed = JSON.parse(adminDlg.querySelector('#fbCfgIn').value.trim());
           if (!parsed.apiKey || !parsed.projectId) throw new Error('Thiếu apiKey hoặc projectId');
           rawSetItem.call(localStorage, FB_CFG_KEY, JSON.stringify(parsed));
-          SWM.toast('Đã lưu cấu hình Firebase ♡', 'ok');
-          initFirebase();
-        } catch (e) { SWM.toast('JSON firebaseConfig chưa hợp lệ: ' + e.message, 'err'); }
+          initPromise = null;
+          await initFirebase();
+          SWM.toast('Đã lưu cấu hình ♡', 'ok');
+          renderAdminModal();
+        } catch (e) { SWM.toast('JSON cấu hình chưa hợp lệ: ' + e.message, 'err'); }
       };
     }
-    const resetBtn = document.getElementById('fbResetCfg');
-    if (resetBtn) resetBtn.onclick = () => { localStorage.removeItem(FB_CFG_KEY); renderFirebasePanel(); };
 
-    const loginBtn = document.getElementById('fbLoginEmail');
-    if (loginBtn) loginBtn.onclick = async () => {
-      try {
-        await fbMod.signInWithEmailAndPassword(fbAuth, document.getElementById('fbEmail').value.trim(), document.getElementById('fbPass').value);
-        SWM.toast('Đăng nhập thành công ♡', 'ok');
-      } catch (e) { SWM.toast('Lỗi đăng nhập: ' + e.message, 'err'); }
+    const resetBtn = adminDlg.querySelector('#fbResetCfg');
+    if (resetBtn) resetBtn.onclick = () => {
+      if (!confirm('Xóa cấu hình tùy chỉnh cục bộ trên thiết bị này?')) return;
+      localStorage.removeItem(FB_CFG_KEY);
+      renderAdminModal();
     };
-    const gBtn = document.getElementById('fbLoginGoogle');
+
+    const loginBtn = adminDlg.querySelector('#fbLoginEmail');
+    if (loginBtn) loginBtn.onclick = async () => {
+      const email = (adminDlg.querySelector('#fbEmail').value || '').trim();
+      const pass = adminDlg.querySelector('#fbPass').value || '';
+      if (!email || !pass) return SWM.toast('Vui lòng nhập đầy đủ Email và Mật khẩu.', 'err');
+      try {
+        await initFirebase();
+        await ensureAuthPersistence();
+        await fbMod.signInWithEmailAndPassword(fbAuth, email, pass);
+        SWM.toast('Đăng nhập quản trị thành công ♡', 'ok');
+        renderAdminModal();
+      } catch (e) {
+        renderAdminModal('Đăng nhập không thành công: ' + e.message);
+      }
+    };
+
+    const gBtn = adminDlg.querySelector('#fbLoginGoogle');
     if (gBtn) gBtn.onclick = async () => {
       try {
+        await initFirebase();
+        await ensureAuthPersistence();
         await fbMod.signInWithPopup(fbAuth, new fbMod.GoogleAuthProvider());
         SWM.toast('Đăng nhập Google thành công ♡', 'ok');
-      } catch (e) { SWM.toast('Popup Google bị chặn (hãy dùng Email/Mật khẩu nếu đang ở iPhone App): ' + e.message, 'err'); }
+        renderAdminModal();
+      } catch (e) {
+        renderAdminModal('Không thể mở popup Google (hãy dùng Email & Mật khẩu nếu đang ở iPhone App): ' + e.message);
+      }
     };
-    const verBtn = document.getElementById('fbVerifyEmailBtn');
+
+    const verBtn = adminDlg.querySelector('#fbVerifyEmailBtn');
     if (verBtn) verBtn.onclick = async () => {
       try {
         await fbMod.sendEmailVerification(currentUser);
         SWM.toast('Đã gửi email xác minh! Hãy mở hộp thư bấm link rồi tải lại trang.', 'ok');
       } catch (e) { SWM.toast('Lỗi gửi email: ' + e.message, 'err'); }
     };
-    const fullPullBtn = document.getElementById('fbFullPullBtn');
+
+    const fullPullBtn = adminDlg.querySelector('#fbFullPullBtn');
     if (fullPullBtn) fullPullBtn.onclick = () => {
       localStorage.removeItem(FB_CURSOR_KEY);
       stopListeners();
       startIncrementalListeners(currentUser.uid);
-      SWM.toast('Đang tải đầy đủ dữ liệu từ Cloud Firestore ♡', 'ok');
+      SWM.toast('Đang đồng bộ đầy đủ dữ liệu từ Cloud Firestore ♡', 'ok');
     };
-    const migBtn = document.getElementById('fbMigrateBtn');
+
+    const migBtn = adminDlg.querySelector('#fbMigrateBtn');
     if (migBtn) migBtn.onclick = migrateAllLocalToFirestore;
-    const bakBtn = document.getElementById('fbRestorePreBak');
+
+    const expBtn = adminDlg.querySelector('#admExportJson');
+    if (expBtn) expBtn.onclick = () => {
+      const snap = {};
+      ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
+        const raw = rawGetItem.call(localStorage, k);
+        if (raw != null) snap[k] = raw;
+      });
+      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), stores: snap }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `StudywithMinYeol-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      SWM.toast('Đã tải xuống bản sao lưu JSON ♡', 'ok');
+    };
+
+    const bakBtn = adminDlg.querySelector('#fbRestorePreBak');
     if (bakBtn && preBak && preBak.stores) {
       bakBtn.onclick = () => {
         if (!confirm(`Khôi phục toàn bộ dữ liệu cục bộ từ bản sao lưu lúc ${preBak.backedUpAt}?`)) return;
@@ -693,7 +839,8 @@
         setTimeout(() => location.reload(), 600);
       };
     }
-    fbBox.querySelectorAll('[data-restore-cf]').forEach(btn => {
+
+    adminDlg.querySelectorAll('[data-restore-cf]').forEach(btn => {
       btn.onclick = () => {
         const cfId = btn.dataset.restoreCf;
         const list = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
@@ -706,14 +853,20 @@
         localStorage.setItem(cf.storeKey, JSON.stringify(arr));
         rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(list.filter(x => x.id !== cfId)));
         SWM.toast('Đã khôi phục bản ghi xung đột và đưa vào hàng đợi đồng bộ ✓', 'ok');
-        renderFirebasePanel();
+        renderAdminModal();
         if (typeof render === 'function') render();
       };
     });
-    const outBtn = document.getElementById('fbLogoutBtn');
-    if (outBtn) outBtn.onclick = async () => { await fbMod.signOut(fbAuth); SWM.toast('Đã đăng xuất Firebase.'); };
+
+    const outBtn = adminDlg.querySelector('#fbLogoutBtn');
+    if (outBtn) outBtn.onclick = async () => {
+      if (!confirm('Đăng xuất quản trị trên thiết bị này? (Các thiết bị khác vẫn duy trì phiên đăng nhập.)')) return;
+      await fbMod.signOut(fbAuth);
+      SWM.toast('Đã đăng xuất trên thiết bị này.');
+      renderAdminModal();
+    };
   }
 
   initFirebase();
-  window.SWMFirebase = { initFirebase, migrateAllLocalToFirestore, countLocalRecords, getUser: () => currentUser };
+  window.SWMFirebase = { initFirebase, openAdminModal, migrateAllLocalToFirestore, countLocalRecords, getUser: () => currentUser };
 })();
