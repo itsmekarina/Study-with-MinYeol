@@ -1,7 +1,7 @@
 /* ===== StudywithMinYeol Upgrades: Vocabulary Bank & SRS Flashcards ===== */
 (() => {
   // Extend FIELDS safely (additive, backward-compatible with existing localStorage & Apps Script)
-  ['favorite', 'difficult', 'difficulty', 'level', 'pos'].forEach(f => {
+  ['favorite', 'difficult', 'difficulty', 'level', 'pos', 'relatedStructures'].forEach(f => {
     if (typeof FIELDS !== 'undefined' && !FIELDS.includes(f)) FIELDS.push(f);
   });
 
@@ -160,10 +160,64 @@
           <label class="chk" style="margin:0"><input type="checkbox" id="eDiff"> 🔥 Từ khó</label>
         </div>
       </div>
+      <div class="field" id="eRelStructBox">
+        <label>🧩 Related Structures (riêng cho từ này — thêm / sửa / xóa / thay thế tự do)</label>
+        <div id="eRelStructList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px"></div>
+        <div class="row" style="gap:6px">
+          <input id="eRelStructIn" placeholder="Nhập cấu trúc mới (VD: be rich in + N)..." style="flex:1">
+          <button type="button" class="soft" id="eRelStructAdd">＋ Thêm</button>
+          <button type="button" class="secondary" id="eRelStructClear" title="Xóa tất cả cấu trúc của từ này">🗑️ Xóa hết</button>
+        </div>
+      </div>
     `);
+
+    // Isolated per-edit array (ALWAYS reset cleanly from the opened item — never leaks from previous items!)
+    let activeRelStructs = [];
+    function renderEditRelStructs() {
+      const box = document.getElementById('eRelStructList');
+      if (!box) return;
+      if (!activeRelStructs.length) {
+        box.innerHTML = '<div class="small">Chưa có cấu trúc liên quan cho từ này.</div>';
+        return;
+      }
+      box.innerHTML = activeRelStructs.map((st, idx) => `
+        <div class="row" style="gap:6px;align-items:center">
+          <input type="text" class="e-rel-st-edit" data-ridx="${idx}" value="${esc(st)}" style="flex:1">
+          <button type="button" class="icon" data-rdel="${idx}" title="Xóa cấu trúc này">✕</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('eRelStructList').addEventListener('input', e => {
+      const inp = e.target.closest('.e-rel-st-edit');
+      if (inp) activeRelStructs[Number(inp.dataset.ridx)] = inp.value;
+    });
+    document.getElementById('eRelStructList').addEventListener('click', e => {
+      const del = e.target.closest('[data-rdel]');
+      if (del) {
+        activeRelStructs.splice(Number(del.dataset.rdel), 1);
+        renderEditRelStructs();
+      }
+    });
+    document.getElementById('eRelStructAdd').addEventListener('click', () => {
+      const inp = document.getElementById('eRelStructIn');
+      const val = (inp.value || '').trim();
+      if (!val) return;
+      activeRelStructs.push(val);
+      inp.value = '';
+      renderEditRelStructs();
+    });
+    document.getElementById('eRelStructClear').addEventListener('click', () => {
+      activeRelStructs = [];
+      renderEditRelStructs();
+    });
 
     const origEdit = window.editItem;
     window.editItem = function (id) {
+      // Strictly reset state before loading item so previous item's structures NEVER leak!
+      activeRelStructs = [];
+      const inp = document.getElementById('eRelStructIn');
+      if (inp) inp.value = '';
       origEdit(id);
       const x = items.find(a => a.id === id);
       if (!x) return;
@@ -172,16 +226,23 @@
       document.getElementById('eDifficulty').value = x.difficulty || '';
       document.getElementById('eFav').checked = x.favorite === '1' || x.favorite === true;
       document.getElementById('eDiff').checked = x.difficult === '1' || x.difficult === true;
+      activeRelStructs = Array.isArray(x.relatedStructures) ? x.relatedStructures.slice() : [];
+      renderEditRelStructs();
     };
 
     document.getElementById('eSave').addEventListener('click', () => {
       const x = items.find(a => a.id === document.getElementById('eId').value);
       if (!x) return;
+      const pendingIn = (document.getElementById('eRelStructIn')?.value || '').trim();
+      if (pendingIn) activeRelStructs.push(pendingIn);
       x.level = document.getElementById('eLevel').value.trim();
       x.pos = document.getElementById('ePos').value.trim();
       x.difficulty = document.getElementById('eDifficulty').value;
       x.favorite = document.getElementById('eFav').checked ? '1' : '';
       x.difficult = document.getElementById('eDiff').checked ? '1' : '';
+      x.relatedStructures = activeRelStructs.map(s => String(s || '').trim()).filter(Boolean);
+      activeRelStructs = [];
+      if (document.getElementById('eRelStructIn')) document.getElementById('eRelStructIn').value = '';
       persist();
     }, true);
   }

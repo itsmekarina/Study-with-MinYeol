@@ -354,15 +354,24 @@
    */
   function openStructureEditor(existing = null, prefill = null) {
     let dlg = document.getElementById('swmHubDlg');
-    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'swmHubDlg'; document.body.appendChild(dlg); }
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'swmHubDlg';
+      dlg.addEventListener('close', () => { dlg.innerHTML = ''; });
+      document.body.appendChild(dlg);
+    }
 
     const isEdit = !!(existing && existing.id);
-    const data = isEdit ? existing : Object.assign({
+    // Deep-clone so editing or creating NEVER reuses object references or previous form state!
+    const freshDefaults = {
       pattern: '', meaningVi: '', grammarNote: '', followingType: '', structureType: 'adj_prep',
       examples: [], ieltsWriting: '', ieltsSpeaking: '', commonMistakes: '',
       relatedVocabIds: [], relatedStructureIds: [], ieltsSkills: ['writing'], ieltsFrequent: false,
       topic: '', tags: [], notes: ''
-    }, prefill || {});
+    };
+    const data = isEdit
+      ? JSON.parse(JSON.stringify(Object.assign({}, freshDefaults, existing)))
+      : JSON.parse(JSON.stringify(Object.assign({}, freshDefaults, prefill || {})));
 
     const vocabList = getVocabList().slice(0, 300);
     const otherStrs = getStructures().filter(s => !isEdit || s.id !== existing.id);

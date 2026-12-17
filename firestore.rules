@@ -5,9 +5,9 @@ rules_version = '2';
 // ===============================================================
 //
 // 1. Subcollections: users/{userId}/{collection}/{docId}
-//    Allowed collections (11):
+//    Allowed collections (14):
 //      items, notes, blogs, planner, dictation, ielts, journal, languages, legacy,
-//      structures, confusing
+//      structures, confusing, readings, reading_vocab, reading_practice
 //    Document ID: {storeKey}__{sanitizedRecordId} (length 1..128)
 //    Fields:
 //      - id: string (required, immutable, must equal docId, length 1..128)
@@ -170,7 +170,10 @@ service cloud.firestore {
             'languages',
             'legacy',
             'structures',
-            'confusing'
+            'confusing',
+            'readings',
+            'reading_vocab',
+            'reading_practice'
           ];
         }
 

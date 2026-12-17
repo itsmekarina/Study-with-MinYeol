@@ -1,33 +1,42 @@
-/* ===== StudywithMinYeol: Natural Text-to-Speech (US/UK) & Dictionary Abbreviation Normalizer =====
- * 100% Free browser/device Web Speech API (zero paid TTS APIs, zero billing).
- * Features:
- *  - Natural voice ranking (US & UK) using real device voices (iOS Safari, Chrome, Edge, macOS, Windows)
- *  - Extensible dictionary abbreviation normalizer (sb, sth, sb/sth, + N, + V-ing, etc.)
- *    ONLY applied to text sent to TTS — never mutates stored user content.
- *  - Mode-aware prosody (single word vs phrase/structure vs example sentence).
- *  - Safe IPA stripping so phonetic symbols are never read aloud as gibberish.
+/* ===== StudywithMinYeol: News Presenter TTS Engine, Prosody Pacing & Dictionary Normalizer =====
+ * 100% Free browser/device Web Speech API (zero paid TTS APIs, zero billing, works offline).
+ * Honest technical note: Standard browser Web Speech API does not natively execute raw <speak> SSML.
+ * Instead, this engine delivers News Presenter broadcast cadence by:
+ *   1. Selecting the highest-ranked Neural / Natural / Enhanced / Siri voice on the device (US/UK, Male/Female).
+ *   2. Splitting passages cleanly into paragraphs and sentences (never mid-sentence).
+ *   3. Applying natural broadcast sentence & paragraph timed pauses (Short / Normal / Long) and subtle rate/pitch phrasing.
+ *   4. Normalizing dictionary symbols (sb, sth, + N, + V-ing, to V) ONLY in spoken output — never mutating stored text.
  */
 (() => {
   const DEFAULT_TTS_PREFS = {
     accent: 'en-US',      // 'en-US' | 'en-GB'
-    voiceUS: '',          // Voice name/URI chosen by user (empty = auto best natural)
-    voiceGB: '',          // Voice name/URI chosen by user (empty = auto best natural)
-    rate: 0.94,           // 0.60 .. 1.30
-    customRules: []       // [{ pattern: '...', replace: '...' }] extensible user rules
+    gender: 'auto',       // 'auto' | 'female' | 'male'
+    style: 'news',        // 'news' (News Presenter) | 'clear' | 'calm'
+    voiceUS: '',          // Voice URI/name chosen by user (empty = auto best natural)
+    voiceGB: '',          // Voice URI/name chosen by user (empty = auto best natural)
+    rate: 0.95,           // 0.75 .. 1.25
+    pitch: 1.0,           // Natural (1.0)
+    pause: 'normal',      // 'short' | 'normal' | 'long'
+    customRules: []
   };
 
-  // Ordered, word-boundary-safe dictionary abbreviation & structure pattern rules
-  const BASE_RULES = [
-    // Compound pronouns first so they don't get partially matched
-    { id: 'sb-sth',   label: 'sb/sth → somebody or something',      re: /\bsb\s*\/\s*sth\b/gi,      rep: 'somebody or something' },
-    { id: 'sth-sb',   label: 'sth/sb → something or somebody',      re: /\bsth\s*\/\s*sb\b/gi,      rep: 'something or somebody' },
-    { id: 'sbs',      label: "sb's → somebody's",                   re: /\bsb['’]s\b/gi,            rep: "somebody's" },
-    { id: 'sths',     label: "sth's → something's",                 re: /\bsth['’]s\b/gi,           rep: "something's" },
-    { id: 'sb',       label: 'sb → somebody',                       re: /\bsb\b/gi,                 rep: 'somebody' },
-    { id: 'sth',      label: 'sth → something',                     re: /\bsth\b/gi,                rep: 'something' },
-    { id: 'ones',     label: "one's → one's",                       re: /\bone['’]s\b/gi,           rep: "one's" },
+  const PAUSE_MS = {
+    short:  { sentence: 200, paragraph: 450 },
+    normal: { sentence: 360, paragraph: 760 },
+    long:   { sentence: 560, paragraph: 1150 }
+  };
 
-    // Structure grammar placeholders (+ N, + V-ing, + N/V-ing, + to V, + V, + adj, + adv)
+  const MALE_VOICE_RE = /\b(daniel|alex|arthur|oliver|ryan|guy|christopher|steffan|david|mark|george|james|thomas|eric|andrew|brian|roger|male)\b/i;
+  const FEMALE_VOICE_RE = /\b(samantha|ava|allison|serena|martha|kate|zoe|nicky|aria|jenny|libby|sonia|maisie|michelle|ana|zira|hazel|susan|karen|moira|tessa|victoria|female)\b/i;
+
+  const BASE_RULES = [
+    { id: 'sb-sth',      label: 'sb/sth → somebody or something',   re: /\bsb\s*\/\s*sth\b/gi,      rep: 'somebody or something' },
+    { id: 'sth-sb',      label: 'sth/sb → something or somebody',   re: /\bsth\s*\/\s*sb\b/gi,      rep: 'something or somebody' },
+    { id: 'sbs',         label: "sb's → somebody's",                re: /\bsb['’]s\b/gi,            rep: "somebody's" },
+    { id: 'sths',        label: "sth's → something's",              re: /\bsth['’]s\b/gi,           rep: "something's" },
+    { id: 'sb',          label: 'sb → somebody',                    re: /\bsb\b/gi,                 rep: 'somebody' },
+    { id: 'sth',         label: 'sth → something',                  re: /\bsth\b/gi,                rep: 'something' },
+    { id: 'ones',        label: "one's → one's",                    re: /\bone['’]s\b/gi,           rep: "one's" },
     { id: 'plus-n-ving', label: '+ N/V-ing → noun or verb-ing',     re: /\+\s*N\s*\/\s*V-?ing\b/g,  rep: 'noun or verb-ing' },
     { id: 'plus-ving-n', label: '+ V-ing/N → verb-ing or noun',     re: /\+\s*V-?ing\s*\/\s*N\b/g,  rep: 'verb-ing or noun' },
     { id: 'plus-n',      label: '+ N → noun',                       re: /\+\s*N\b(?!\w)/g,          rep: 'noun' },
@@ -40,19 +49,18 @@
     { id: 'plus-clause', label: '+ clause → clause',                re: /\+\s*clause\b/gi,          rep: 'clause' },
     { id: 'n-ving',      label: 'N/V-ing → noun or verb-ing',       re: /\bN\s*\/\s*V-?ing\b/g,     rep: 'noun or verb-ing' },
     { id: 'ving',        label: 'V-ing → verb-ing',                 re: /\bV-?ing\b/g,              rep: 'verb-ing' },
-    { id: 'subj-be',     label: 'S + be + → subject + be',          re: /\bS\s*\+\s*be\s*\+/g,      rep: 'be' },
-
-    // Common academic / dictionary Latin abbreviations
-    { id: 'eg',       label: 'e.g. → for example',                  re: /\be\.g\.,?/gi,             rep: 'for example,' },
-    { id: 'ie',       label: 'i.e. → that is',                      re: /\bi\.e\.,?/gi,             rep: 'that is,' },
-    { id: 'etc',      label: 'etc. → and so on',                    re: /\betc\.?(?=\s|$|[.,;!?])/gi, rep: 'and so on' },
-    { id: 'vs',       label: 'vs. → versus',                        re: /\bvs\.?(?=\s|$)/gi,        rep: 'versus' }
+    { id: 'subj-be',     label: 'S + be + → be',                    re: /\bS\s*\+\s*be\s*\+/g,      rep: 'be' },
+    { id: 'eg',          label: 'e.g. → for example',               re: /\be\.g\.,?/gi,             rep: 'for example,' },
+    { id: 'ie',          label: 'i.e. → that is',                   re: /\bi\.e\.,?/gi,             rep: 'that is,' },
+    { id: 'etc',         label: 'etc. → and so on',                 re: /\betc\.?(?=\s|$|[.,;!?])/gi, rep: 'and so on' },
+    { id: 'vs',          label: 'vs. → versus',                     re: /\bvs\.?(?=\s|$)/gi,        rep: 'versus' }
   ];
 
-  // IPA detection regex (matches /.../ containing phonetic symbols so we skip reading raw IPA)
   const IPA_SEGMENT_RE = /\/[^/\n]{1,60}[əɪʃθðŋˈˌːɑɔʊæɛʌɜʒʤʧ][^/\n]{0,60}\//g;
 
   let cachedVoices = [];
+  let activeQueueId = 0;
+  let activePauseTimer = null;
 
   function getPrefs() {
     const p = (window.SWM && SWM.getPrefs) ? SWM.getPrefs() : {};
@@ -81,14 +89,10 @@
     return cachedVoices;
   }
 
-  // Load voices eagerly + handle iOS Safari / Chrome async voice list population
   if ('speechSynthesis' in window) {
     refreshVoices();
-    try {
-      window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
-    } catch (_) {
-      window.speechSynthesis.onvoiceschanged = refreshVoices;
-    }
+    try { window.speechSynthesis.addEventListener('voiceschanged', refreshVoices); }
+    catch (_) { window.speechSynthesis.onvoiceschanged = refreshVoices; }
     let tries = 0;
     const iv = setInterval(() => {
       tries++;
@@ -96,7 +100,14 @@
     }, 300);
   }
 
-  function scoreVoice(v, targetAccent) {
+  function detectGender(v) {
+    const n = v && v.name ? v.name : '';
+    if (MALE_VOICE_RE.test(n)) return 'male';
+    if (FEMALE_VOICE_RE.test(n)) return 'female';
+    return 'unknown';
+  }
+
+  function scoreVoice(v, targetAccent, preferredGender = 'auto') {
     const name = (v.name || '').toLowerCase();
     const lang = (v.lang || '').replace('_', '-').toLowerCase();
     const target = (targetAccent || 'en-US').toLowerCase();
@@ -106,70 +117,65 @@
     else if (lang.startsWith(target.slice(0, 2))) score += 20;
     else return -1000;
 
-    // High-quality natural / neural / enhanced voices across iOS, macOS, Windows, Chrome
-    if (/(natural|neural|premium|enhanced|online)/i.test(v.name)) score += 110;
-    if (/\b(siri|ava|allison|samantha|alex|zoe|nicky|aaron|daniel|serena|martha|oliver|kate|arthur)\b/i.test(v.name)) score += 85;
-    if (/google\s+(us|uk)\s+english/i.test(v.name)) score += 90;
-    if (/microsoft\s+(aria|jenny|guy|ana|libby|sonia|ryan|maisie|christopher|michelle|steffan)/i.test(v.name)) score += 95;
-    if (v.localService) score += 8; // Works reliably offline on iPhone/desktop
+    // Broadcast-grade neural / natural / enhanced voices
+    if (/(natural|neural|premium|enhanced|online)/i.test(v.name)) score += 120;
+    if (/microsoft\s+(aria|jenny|guy|libby|sonia|ryan|christopher|steffan|maisie|andrew|brian)/i.test(v.name)) score += 105;
+    if (/\b(siri|ava|allison|samantha|alex|daniel|serena|martha|oliver|kate|arthur|zoe)\b/i.test(v.name)) score += 90;
+    if (/google\s+(us|uk)\s+english/i.test(v.name)) score += 92;
+    if (v.localService) score += 6;
 
-    // Penalize novelty / robotic voices
+    if (preferredGender === 'male' || preferredGender === 'female') {
+      const g = detectGender(v);
+      if (g === preferredGender) score += 75;
+      else if (g !== 'unknown') score -= 45;
+    }
+
     if (/(compact|espeak|fred|bells|boing|bubbles|cellos|whisper|trinoids|zarvox|bad news|good news|albert|jester|organ|superstar|wobble)/i.test(name)) {
-      score -= 140;
+      score -= 160;
     }
     return score;
   }
 
-  function getVoicesForAccent(accent) {
+  function getVoicesForAccent(accent, gender = 'auto') {
     const all = refreshVoices();
     const target = (accent || 'en-US').toLowerCase();
     const exact = all.filter(v => (v.lang || '').replace('_', '-').toLowerCase() === target);
     const list = exact.length ? exact : all.filter(v => (v.lang || '').toLowerCase().startsWith(target.slice(0, 2)));
-    return list.slice().sort((a, b) => scoreVoice(b, accent) - scoreVoice(a, accent));
+    return list.slice().sort((a, b) => scoreVoice(b, accent, gender) - scoreVoice(a, accent, gender));
   }
 
-  function pickVoice(langCode, accentOverride) {
+  function pickVoice(langCode, accentOverride, genderOverride) {
     const all = refreshVoices();
     if (!all.length) return null;
     const prefs = getPrefs();
 
     if (!langCode || langCode === 'en' || langCode.startsWith('en')) {
       const acc = accentOverride || (langCode && langCode.includes('-') ? langCode : prefs.accent) || 'en-US';
+      const gen = genderOverride || prefs.gender || 'auto';
       const savedName = acc === 'en-GB' ? prefs.voiceGB : prefs.voiceUS;
-      if (savedName) {
+      if (savedName && !genderOverride) {
         const found = all.find(v => v.voiceURI === savedName || v.name === savedName);
         if (found) return found;
       }
-      const ranked = getVoicesForAccent(acc);
+      const ranked = getVoicesForAccent(acc, gen);
       return ranked[0] || all.find(v => (v.lang || '').toLowerCase().startsWith('en')) || null;
     }
 
-    // Non-English languages (Chinese, Japanese, Korean, French...)
     const target = (typeof TTS !== 'undefined' && TTS[langCode]) ? TTS[langCode] : langCode;
     const exact = all.filter(v => (v.lang || '').replace('_', '-').toLowerCase() === target.toLowerCase());
     if (exact.length) return exact.sort((a, b) => scoreVoice(b, target) - scoreVoice(a, target))[0];
     return all.find(v => (v.lang || '').toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
   }
 
-  /**
-   * Normalize dictionary text for natural speech WITHOUT mutating original data.
-   * @param {string} rawText
-   * @param {'auto'|'word'|'phrase'|'sentence'} mode
-   * @returns {string}
-   */
   function normalizeForSpeech(rawText, mode = 'auto') {
     let text = String(rawText || '').trim();
     if (!text) return '';
 
-    // 1. Strip raw IPA phonetic notation so TTS never reads phonetic glyphs
     text = text.replace(IPA_SEGMENT_RE, ' ');
-
-    // 2. Apply built-in dictionary & structure rules
     for (const rule of BASE_RULES) {
       text = text.replace(rule.re, rule.rep);
     }
 
-    // 3. Apply extensible user custom rules (if any)
     const prefs = getPrefs();
     if (Array.isArray(prefs.customRules)) {
       for (const cr of prefs.customRules) {
@@ -181,16 +187,10 @@
       }
     }
 
-    // 4. Replace remaining slashes between words (e.g. "make/do" → "make or do")
     text = text.replace(/([A-Za-z])\s*\/\s*([A-Za-z])/g, '$1 or $2');
-
-    // 5. Clean stray "+" connectors between words so TTS doesn't say "plus" awkwardly
     text = text.replace(/\s*\+\s*/g, ' ');
-
-    // 6. Normalize bullets, arrows, and repeated whitespace
     text = text.replace(/[•▪●◦→⇒]+/g, ', ').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
 
-    // 7. Add gentle terminal period for structures/phrases for natural falling intonation
     const effectiveMode = detectMode(text, mode);
     if ((effectiveMode === 'phrase' || effectiveMode === 'sentence') && text && !/[.!?。！？]$/.test(text)) {
       text += '.';
@@ -206,17 +206,32 @@
     return 'sentence';
   }
 
-  function splitSentences(text) {
-    if (text.length <= 180) return [text];
-    const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
-    return parts.map(p => p.trim()).filter(Boolean);
+  function splitIntoSentences(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    // Split on sentence-ending punctuation without cutting mid-sentence or breaking abbreviations
+    const raw = clean.match(/[^.!?]+(?:[.!?]+["”’)]*|$)/g) || [clean];
+    const merged = [];
+    for (const part of raw) {
+      const t = part.trim();
+      if (!t) continue;
+      if (merged.length && /\b(Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\.g|i\.e|Fig|No)\.$/i.test(merged[merged.length - 1])) {
+        merged[merged.length - 1] += ' ' + t;
+      } else {
+        merged.push(t);
+      }
+    }
+    return merged;
   }
 
-  /**
-   * Speak text naturally using upgraded voice selection & abbreviation normalization.
-   * @param {string} rawText
-   * @param {object} opts { lang, accent, mode: 'auto'|'word'|'phrase'|'sentence', rate }
-   */
+  function stop() {
+    activeQueueId++;
+    if (activePauseTimer) { clearTimeout(activePauseTimer); activePauseTimer = null; }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+  }
+
   function speakText(rawText, opts = {}) {
     if (!('speechSynthesis' in window)) {
       if (window.SWM && SWM.toast) SWM.toast('Trình duyệt chưa hỗ trợ phát âm.', 'err');
@@ -231,57 +246,233 @@
 
     const prefs = getPrefs();
     const accent = opts.accent || (isEn ? prefs.accent : ((typeof TTS !== 'undefined' && TTS[lang]) || lang));
-    const voice = pickVoice(lang, isEn ? accent : null);
-    const baseRate = Number(opts.rate || prefs.rate || 0.94);
+    const gender = opts.gender || prefs.gender || 'auto';
+    const style = opts.style || prefs.style || 'news';
+    const voice = pickVoice(lang, isEn ? accent : null, isEn ? gender : null);
+    const baseRate = Number(opts.rate || prefs.rate || 0.95);
+    const volume = opts.volume != null ? Math.max(0, Math.min(1, Number(opts.volume))) : 1.0;
+    const pauseCfg = PAUSE_MS[opts.pause || prefs.pause || 'normal'] || PAUSE_MS.normal;
 
-    // Subtle prosody tuning: single words slightly slower & crisp; sentences smooth & natural
     let rate = baseRate;
     let pitch = 1.0;
     if (mode === 'word') {
-      rate = Math.max(0.55, Math.min(1.25, baseRate - 0.08));
-      pitch = 1.0;
+      rate = Math.max(0.65, Math.min(1.25, baseRate - 0.08));
     } else if (mode === 'phrase') {
-      rate = Math.max(0.60, Math.min(1.25, baseRate - 0.04));
-      pitch = 1.0;
-    } else {
-      rate = Math.max(0.65, Math.min(1.30, baseRate));
-      pitch = 1.02;
+      rate = Math.max(0.70, Math.min(1.25, baseRate - 0.04));
+    } else if (style === 'news') {
+      rate = Math.max(0.75, Math.min(1.35, baseRate));
+      pitch = 0.99; // Confident, grounded broadcast tone without artificial distortion
+    } else if (style === 'calm') {
+      rate = Math.max(0.70, Math.min(1.20, baseRate - 0.05));
+      pitch = 0.98;
     }
 
-    try {
-      window.speechSynthesis.cancel();
-    } catch (_) {}
+    stop();
+    const qId = activeQueueId;
+    const sentences = splitIntoSentences(spoken);
 
-    const chunks = splitSentences(spoken);
-    chunks.forEach(chunk => {
-      const u = new SpeechSynthesisUtterance(chunk);
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang;
-      } else {
-        u.lang = accent || 'en-US';
+    let idx = 0;
+    const playNext = () => {
+      if (qId !== activeQueueId || idx >= sentences.length) {
+        if (qId === activeQueueId && typeof opts.onEnd === 'function') opts.onEnd();
+        return;
       }
-      u.rate = rate;
+      const sent = sentences[idx];
+      const u = new SpeechSynthesisUtterance(sent);
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      else u.lang = accent || 'en-US';
+      // Subtle news broadcast cadence: crisp headline/lead sentence, smooth flow
+      u.rate = (style === 'news' && idx === 0 && sentences.length > 1) ? Math.max(0.75, rate - 0.02) : rate;
       u.pitch = pitch;
-      u.volume = 1.0;
+      u.volume = volume;
+      u.onend = () => {
+        if (qId !== activeQueueId) return;
+        idx++;
+        if (idx >= sentences.length) {
+          if (typeof opts.onEnd === 'function') opts.onEnd();
+          return;
+        }
+        activePauseTimer = setTimeout(playNext, pauseCfg.sentence);
+      };
+      u.onerror = () => {
+        if (qId !== activeQueueId) return;
+        idx++;
+        playNext();
+      };
       window.speechSynthesis.speak(u);
-    });
+    };
+    playNext();
   }
 
-  function stop() {
-    if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
+  /**
+   * Paragraph-aware Broadcast Audio Player for IELTS Reading Passages & Dictation.
+   * Never cuts mid-sentence; supports Play, Pause, Resume, Stop, Prev/Next Paragraph,
+   * Repeat Paragraph, Repeat Full Passage, Speed, Volume, and live progress callbacks.
+   */
+  function createBroadcastPlayer(paragraphs, options = {}) {
+    const cleanParas = (Array.isArray(paragraphs) ? paragraphs : [])
+      .map(p => String(p || '').trim())
+      .filter(Boolean);
+
+    const state = {
+      paragraphs: cleanParas,
+      pIdx: 0,
+      sIdx: 0,
+      playing: false,
+      paused: false,
+      repeatParagraph: false,
+      repeatFull: false,
+      rate: Number(options.rate || getPrefs().rate || 0.95),
+      volume: options.volume != null ? Number(options.volume) : 1.0,
+      accent: options.accent || getPrefs().accent || 'en-US',
+      gender: options.gender || getPrefs().gender || 'auto',
+      style: options.style || getPrefs().style || 'news',
+      pause: options.pause || getPrefs().pause || 'normal'
+    };
+
+    const paraSentences = cleanParas.map(p => splitIntoSentences(p));
+    const totalWords = cleanParas.join(' ').split(/\s+/).filter(Boolean).length;
+    const totalSentences = paraSentences.reduce((sum, a) => sum + a.length, 0);
+    let sessionId = 0;
+    let timer = null;
+
+    function emit() {
+      let doneSent = 0;
+      for (let i = 0; i < state.pIdx && i < paraSentences.length; i++) doneSent += paraSentences[i].length;
+      doneSent += state.sIdx;
+      const pct = totalSentences ? Math.min(100, Math.round((doneSent / totalSentences) * 100)) : 0;
+      const estTotalSec = Math.max(1, Math.round((totalWords / (155 * state.rate)) * 60));
+      const estCurSec = Math.round((pct / 100) * estTotalSec);
+      if (typeof options.onUpdate === 'function') {
+        options.onUpdate({
+          ...state,
+          pct,
+          estCurSec,
+          estTotalSec,
+          totalParagraphs: cleanParas.length
+        });
+      }
     }
+
+    function clearLocal() {
+      sessionId++;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function speakStep() {
+      const sid = sessionId;
+      if (!state.playing || state.paused) return;
+      if (state.pIdx >= cleanParas.length) {
+        if (state.repeatFull && cleanParas.length) {
+          state.pIdx = 0; state.sIdx = 0;
+        } else {
+          state.playing = false; state.paused = false; state.pIdx = 0; state.sIdx = 0;
+          emit();
+          if (typeof options.onComplete === 'function') options.onComplete();
+          return;
+        }
+      }
+      const sents = paraSentences[state.pIdx] || [];
+      if (state.sIdx >= sents.length) {
+        const pMs = (PAUSE_MS[state.pause] || PAUSE_MS.normal).paragraph;
+        if (state.repeatParagraph) {
+          state.sIdx = 0;
+        } else {
+          state.pIdx++; state.sIdx = 0;
+        }
+        emit();
+        timer = setTimeout(() => { if (sid === sessionId) speakStep(); }, pMs);
+        return;
+      }
+
+      emit();
+      const text = sents[state.sIdx];
+      const voice = pickVoice('en', state.accent, state.gender);
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      else u.lang = state.accent || 'en-US';
+      u.rate = Math.max(0.70, Math.min(1.50, state.rate));
+      u.pitch = state.style === 'news' ? 0.99 : 1.0;
+      u.volume = Math.max(0, Math.min(1, state.volume));
+
+      const sMs = (PAUSE_MS[state.pause] || PAUSE_MS.normal).sentence;
+      u.onend = () => {
+        if (sid !== sessionId || !state.playing || state.paused) return;
+        state.sIdx++;
+        timer = setTimeout(() => { if (sid === sessionId) speakStep(); }, sMs);
+      };
+      u.onerror = () => {
+        if (sid !== sessionId || !state.playing || state.paused) return;
+        state.sIdx++;
+        speakStep();
+      };
+      window.speechSynthesis.speak(u);
+    }
+
+    return {
+      state,
+      play(fromParagraphIdx) {
+        if (!cleanParas.length) return;
+        if (fromParagraphIdx != null) {
+          state.pIdx = Math.max(0, Math.min(cleanParas.length - 1, fromParagraphIdx));
+          state.sIdx = 0;
+        }
+        clearLocal();
+        state.playing = true;
+        state.paused = false;
+        speakStep();
+      },
+      pause() {
+        if (!state.playing) return;
+        clearLocal();
+        state.paused = true;
+        state.playing = false;
+        emit();
+      },
+      resume() {
+        if (!cleanParas.length) return;
+        clearLocal();
+        state.playing = true;
+        state.paused = false;
+        speakStep();
+      },
+      stop() {
+        clearLocal();
+        state.playing = false;
+        state.paused = false;
+        state.pIdx = 0;
+        state.sIdx = 0;
+        emit();
+      },
+      prevParagraph() {
+        const next = Math.max(0, state.pIdx - 1);
+        this.play(next);
+      },
+      nextParagraph() {
+        const next = Math.min(cleanParas.length - 1, state.pIdx + 1);
+        this.play(next);
+      },
+      setSettings(patch) {
+        Object.assign(state, patch || {});
+        if (state.playing) this.play(state.pIdx);
+        else emit();
+      },
+      getStats() {
+        const estTotalSec = Math.max(1, Math.round((totalWords / (155 * state.rate)) * 60));
+        return { totalParagraphs: cleanParas.length, totalWords, totalSentences, estTotalSec };
+      }
+    };
   }
 
-  // Override legacy global window.speak(itemOrText) seamlessly
   window.speak = function (x, opts) {
     if (typeof x === 'string') return speakText(x, opts || {});
     if (!x) return;
     return speakText(x.phrase || x.word || '', Object.assign({ lang: x.lang || 'en', mode: 'auto' }, opts || {}));
   };
 
-  // Intercept [data-say] globally in capture phase so all lesson/example/structure audio uses natural TTS
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-say]');
     if (!b) return;
@@ -294,17 +485,13 @@
     });
   }, true);
 
-  // ===== Audio Settings Dialog (Choose real device US/UK voices, speed, test sb/sth normalization) =====
   function openSettings() {
     let dlg = document.getElementById('swmTtsDlg');
-    if (!dlg) {
-      dlg = document.createElement('dialog');
-      dlg.id = 'swmTtsDlg';
-      document.body.appendChild(dlg);
-    }
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'swmTtsDlg'; document.body.appendChild(dlg); }
+
     const prefs = getPrefs();
-    const usVoices = getVoicesForAccent('en-US');
-    const gbVoices = getVoicesForAccent('en-GB');
+    const usVoices = getVoicesForAccent('en-US', prefs.gender);
+    const gbVoices = getVoicesForAccent('en-GB', prefs.gender);
     const escH = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     const optHtml = (voices, selected) => {
@@ -313,58 +500,90 @@
         voices.map(v => {
           const val = v.voiceURI || v.name;
           const isSel = selected === val || selected === v.name;
+          const g = detectGender(v);
+          const gLabel = g === 'male' ? ' · Nam' : g === 'female' ? ' · Nữ' : '';
           const badge = /(natural|neural|premium|enhanced|siri|google)/i.test(v.name) ? ' ★ Tự nhiên' : '';
-          return `<option value="${escH(val)}" ${isSel ? 'selected' : ''}>${escH(v.name)} (${escH(v.lang)})${badge}</option>`;
+          return `<option value="${escH(val)}" ${isSel ? 'selected' : ''}>${escH(v.name)}${gLabel}${badge}</option>`;
         }).join('');
     };
 
     dlg.innerHTML = `
       <div class="d-head">
-        <h3>🔊 Cài đặt giọng đọc tự nhiên (TTS)</h3>
+        <h3>🎙️ Cài đặt giọng đọc MC Thời sự (News Presenter TTS)</h3>
         <button type="button" class="icon" id="ttsDlgClose" aria-label="Đóng">✕</button>
       </div>
-      <p class="small">Sử dụng giọng đọc miễn phí có sẵn trên thiết bị (Windows / macOS / iPhone) — không tốn phí API, hoạt động cả khi offline.</p>
+      <p class="small">Dùng giọng đọc miễn phí có sẵn trên thiết bị (ưu tiên giọng Neural / Natural / Siri) kết hợp nhịp ngắt câu & đoạn chuẩn MC thời sự. <i>Lưu ý kỹ thuật: Web Speech API trên trình duyệt không hỗ trợ SSML gốc; nhịp ngắt nghỉ được điều khiển tự nhiên theo từng câu & đoạn văn, không tốn phí API hay Billing.</i></p>
 
-      <div class="field">
-        <label>Giọng tiếng Anh mặc định</label>
-        <div class="chips" style="margin:4px 0">
-          <button type="button" class="${prefs.accent === 'en-US' ? '' : 'secondary'}" data-tts-acc="en-US">🇺🇸 Anh-Mỹ (US)</button>
-          <button type="button" class="${prefs.accent === 'en-GB' ? '' : 'secondary'}" data-tts-acc="en-GB">🇬🇧 Anh-Anh (UK)</button>
+      <div class="swm-grid-2">
+        <div class="field">
+          <label>Giọng tiếng Anh (Accent)</label>
+          <div class="chips" style="margin:4px 0">
+            <button type="button" class="${prefs.accent === 'en-US' ? '' : 'secondary'}" data-tts-acc="en-US">🇺🇸 Anh-Mỹ (US)</button>
+            <button type="button" class="${prefs.accent === 'en-GB' ? '' : 'secondary'}" data-tts-acc="en-GB">🇬🇧 Anh-Anh (UK)</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Giới tính giọng ưu tiên</label>
+          <select id="ttsGender">
+            <option value="auto" ${prefs.gender === 'auto' ? 'selected' : ''}>✨ Tự động (Tốt nhất)</option>
+            <option value="female" ${prefs.gender === 'female' ? 'selected' : ''}>👩 Giọng Nữ chuyên nghiệp</option>
+            <option value="male" ${prefs.gender === 'male' ? 'selected' : ''}>👨 Giọng Nam chuyên nghiệp</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="swm-grid-2">
+        <div class="field">
+          <label>Phong cách (Style)</label>
+          <select id="ttsStyle">
+            <option value="news" ${prefs.style === 'news' ? 'selected' : ''}>🎙️ News Presenter (MC Thời sự)</option>
+            <option value="clear" ${prefs.style === 'clear' ? 'selected' : ''}>📘 Clear Academic</option>
+            <option value="calm" ${prefs.style === 'calm' ? 'selected' : ''}>🌿 Calm Storytelling</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Nhịp nghỉ giữa câu & đoạn (Pause)</label>
+          <select id="ttsPause">
+            <option value="short" ${prefs.pause === 'short' ? 'selected' : ''}>Short (Nhanh gọn)</option>
+            <option value="normal" ${prefs.pause === 'normal' ? 'selected' : ''}>Normal (Chuẩn MC · Mặc định)</option>
+            <option value="long" ${prefs.pause === 'long' ? 'selected' : ''}>Long (Dễ nghe chép chính tả)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="swm-grid-2">
+        <div class="field">
+          <label>Giọng Anh-Mỹ (en-US · ${usVoices.length} giọng)</label>
+          <select id="ttsVoiceUS">${optHtml(usVoices, prefs.voiceUS)}</select>
+        </div>
+        <div class="field">
+          <label>Giọng Anh-Anh (en-GB · ${gbVoices.length} giọng)</label>
+          <select id="ttsVoiceGB">${optHtml(gbVoices, prefs.voiceGB)}</select>
         </div>
       </div>
 
       <div class="field">
-        <label>Giọng Anh-Mỹ (en-US) — ${usVoices.length} giọng khả dụng trên máy</label>
-        <select id="ttsVoiceUS">${optHtml(usVoices, prefs.voiceUS)}</select>
-      </div>
-
-      <div class="field">
-        <label>Giọng Anh-Anh (en-GB) — ${gbVoices.length} giọng khả dụng trên máy</label>
-        <select id="ttsVoiceGB">${optHtml(gbVoices, prefs.voiceGB)}</select>
-      </div>
-
-      <div class="field">
-        <label>Tốc độ đọc: <strong id="ttsRateVal">${Number(prefs.rate).toFixed(2)}x</strong> <span class="small">(Từ đơn tự động đọc chậm hơn nhẹ để nghe rõ trọng âm)</span></label>
-        <input type="range" id="ttsRate" min="0.65" max="1.25" step="0.05" value="${Number(prefs.rate).toFixed(2)}" style="width:100%">
+        <label>Tốc độ đọc: <strong id="ttsRateVal">${Number(prefs.rate).toFixed(2)}x</strong> <span class="small">(0.75x – 1.25x · Cao độ: Natural)</span></label>
+        <input type="range" id="ttsRate" min="0.75" max="1.25" step="0.05" value="${Number(prefs.rate).toFixed(2)}" style="width:100%">
       </div>
 
       <div class="swm-tts-testbox">
-        <div class="small" style="font-weight:700;margin-bottom:6px">🎧 Nghe thử & kiểm tra chuẩn hóa ký hiệu từ điển (sb/sth, + N)</div>
+        <div class="small" style="font-weight:700;margin-bottom:6px">🎧 Preview Voice & Kiểm tra chuẩn hóa sb/sth</div>
         <input id="ttsTestInput" value="Depend on sb/sth · Be rich in + N" style="margin-bottom:6px">
         <div class="small" id="ttsTestPreview" style="margin-bottom:8px;color:var(--accent,#A52A42)"></div>
         <div class="row">
+          <button type="button" id="ttsPreviewNews">🎙️ Preview Voice (MC Thời sự)</button>
           <button type="button" class="soft" id="ttsTestUS">🔊 Thử Anh-Mỹ</button>
           <button type="button" class="secondary" id="ttsTestGB">🔊 Thử Anh-Anh</button>
-          <button type="button" class="secondary" id="ttsTestSent">🔊 Thử câu IELTS</button>
+          <button type="button" class="secondary" id="ttsStopBtn">⏹️ Dừng</button>
         </div>
       </div>
 
       <details style="margin-top:12px">
-        <summary class="small" style="cursor:pointer;font-weight:700">📖 Bộ quy tắc chuẩn hóa từ viết tắt (${BASE_RULES.length} quy tắc có sẵn)</summary>
+        <summary class="small" style="cursor:pointer;font-weight:700">📖 Bộ quy tắc chuẩn hóa từ viết tắt (${BASE_RULES.length} quy tắc)</summary>
         <div class="small" style="margin-top:6px;line-height:1.7">
           ${BASE_RULES.map(r => `<span class="chip" style="margin:2px">${escH(r.label)}</span>`).join('')}
         </div>
-        <p class="small" style="margin-top:6px">Chỉ chuyển đổi lúc phát âm — tuyệt đối không làm thay đổi nội dung gốc bạn đã lưu.</p>
       </details>
 
       <div class="row" style="justify-content:flex-end;margin-top:14px">
@@ -378,16 +597,16 @@
     };
     updatePreview();
 
-    dlg.querySelector('#ttsDlgClose').onclick = () => dlg.close();
-    dlg.querySelector('#ttsDlgDone').onclick = () => dlg.close();
+    dlg.querySelector('#ttsDlgClose').onclick = () => { stop(); dlg.close(); };
+    dlg.querySelector('#ttsDlgDone').onclick = () => { stop(); dlg.close(); };
     dlg.querySelector('#ttsTestInput').oninput = updatePreview;
 
     dlg.querySelectorAll('[data-tts-acc]').forEach(btn => {
-      btn.onclick = () => {
-        savePrefs({ accent: btn.dataset.ttsAcc });
-        openSettings();
-      };
+      btn.onclick = () => { savePrefs({ accent: btn.dataset.ttsAcc }); openSettings(); };
     });
+    dlg.querySelector('#ttsGender').onchange = e => { savePrefs({ gender: e.target.value, voiceUS: '', voiceGB: '' }); openSettings(); };
+    dlg.querySelector('#ttsStyle').onchange = e => savePrefs({ style: e.target.value });
+    dlg.querySelector('#ttsPause').onchange = e => savePrefs({ pause: e.target.value });
     dlg.querySelector('#ttsVoiceUS').onchange = e => savePrefs({ voiceUS: e.target.value });
     dlg.querySelector('#ttsVoiceGB').onchange = e => savePrefs({ voiceGB: e.target.value });
     dlg.querySelector('#ttsRate').oninput = e => {
@@ -395,28 +614,24 @@
       dlg.querySelector('#ttsRateVal').textContent = r.toFixed(2) + 'x';
       savePrefs({ rate: r });
     };
-    dlg.querySelector('#ttsTestUS').onclick = () => {
-      speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-US', mode: 'phrase' });
+    dlg.querySelector('#ttsPreviewNews').onclick = () => {
+      speakText('Good evening. In today’s international report, researchers highlight how sustainable urban design is transforming major cities across the globe. Officials say long-term investment remains essential for future generations.', { lang: 'en', mode: 'sentence', style: 'news' });
     };
-    dlg.querySelector('#ttsTestGB').onclick = () => {
-      speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-GB', mode: 'phrase' });
-    };
-    dlg.querySelector('#ttsTestSent').onclick = () => {
-      speakText('This region is rich in natural resources, which significantly affects local economic development.', { lang: 'en', mode: 'sentence' });
-    };
+    dlg.querySelector('#ttsTestUS').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-US', mode: 'phrase' });
+    dlg.querySelector('#ttsTestGB').onclick = () => speakText(dlg.querySelector('#ttsTestInput').value, { lang: 'en', accent: 'en-GB', mode: 'phrase' });
+    dlg.querySelector('#ttsStopBtn').onclick = stop;
 
     if (!dlg.open) dlg.showModal();
   }
 
-  // Inject quick button into Settings view if present
   const setViewEl = document.getElementById('settingsView');
   if (setViewEl && !document.getElementById('swmTtsSettingsCard')) {
     const card = document.createElement('div');
     card.id = 'swmTtsSettingsCard';
     card.className = 'panel';
     card.innerHTML = `
-      <h3>🔊 Giọng đọc tiếng Anh (Text-to-Speech)</h3>
-      <p class="small">Chọn giọng Anh-Mỹ / Anh-Anh tự nhiên có sẵn trên thiết bị, chỉnh tốc độ đọc và tự động đọc chuẩn các ký hiệu từ điển như <code>sb/sth</code>, <code>+ N</code>, <code>+ V-ing</code>.</p>
+      <h3>🎙️ Giọng đọc tiếng Anh MC Thời sự (Text-to-Speech)</h3>
+      <p class="small">Chọn giọng Nam/Nữ chuyên nghiệp (Anh-Mỹ / Anh-Anh), phong cách News Presenter, tốc độ 0.75x–1.25x, nhịp nghỉ Short/Normal/Long và nghe thử Preview Voice.</p>
       <div class="row" style="margin-top:8px">
         <button type="button" class="soft" id="swmOpenTtsBtn">⚙️ Mở cài đặt giọng đọc</button>
       </div>
@@ -427,12 +642,15 @@
 
   window.SWM_TTS = {
     BASE_RULES,
+    PAUSE_MS,
     getPrefs,
     savePrefs,
     getVoicesForAccent,
     pickVoice,
     normalizeForSpeech,
+    splitIntoSentences,
     speak: speakText,
+    createBroadcastPlayer,
     stop,
     openSettings
   };

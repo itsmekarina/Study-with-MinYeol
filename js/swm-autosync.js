@@ -13,8 +13,9 @@
     'spmLessonsV1', 'spmSentsV1', 'spmLogsV1',
     'spmIdeasV1', 'spmIdeaLinksV1', 'spmVersionsV1', 'spmVLogsV1',
     'spmKL', 'spmLNotes', 'spmTheme',
-    // StudywithMinYeol Knowledge Base, Blog, Structures, Confusing Words, Planner, Dictation, IELTS Tracker, Chinese, Journal, Settings
+    // StudywithMinYeol Knowledge Base, Blog, Structures, Confusing Words, Reading Workspace, Planner, Dictation, IELTS Tracker, Chinese, Journal, Settings
     'swmNotesV1', 'swmBlogsV1', 'swmStructuresV1', 'swmConfusingV1',
+    'swmReadingsV1', 'swmReadingVocabV1', 'swmReadingPracticeV1',
     'swmHabitsV1', 'swmHabitLogsV1', 'swmGoalsV1', 'swmSessionsV1',
     'swmDictationV1', 'swmIeltsTestsV1', 'swmQuestionBankV1',
     'swmJournalV1', 'swmBalanceV1', 'swmChineseV1', 'swmLangsV1',

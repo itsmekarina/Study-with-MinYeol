@@ -15,6 +15,7 @@
       title: 'LANGUAGE LEARNING',
       items: [
         { view: 'library',   label: 'Kho từ vựng',    icon: 'vocab' },
+        { view: 'reading',   label: 'IELTS Reading',  icon: 'journal' },
         { view: 'review',    label: 'Flashcard',      icon: 'layers', badgeId: 'dueBadge' },
         { view: 'dictation', label: 'Dictation',      icon: 'headphones' },
         { view: 'tracker',   label: 'IELTS Tracker',  icon: 'chart' },
@@ -42,14 +43,14 @@
   ];
 
   const ALL_VIEWS = [
-    'home', 'blog', 'notebook', 'planner', 'journal', 'library', 'review', 'dictation', 'tracker', 'lessons',
+    'home', 'blog', 'notebook', 'planner', 'journal', 'library', 'reading', 'review', 'dictation', 'tracker', 'lessons',
     'chinese', 'languages', 'statistics', 'balance', 'quick',
     'inbox', 'explore', 'capture', 'reader', 'settings', 'edit'
   ];
 
   // Ensure all new section containers exist inside <main>
   const foot = document.querySelector('main .foot');
-  const newViewIds = ['blog', 'notebook', 'planner', 'dictation', 'tracker', 'chinese', 'languages', 'journal', 'statistics', 'balance'];
+  const newViewIds = ['blog', 'notebook', 'planner', 'reading', 'dictation', 'tracker', 'chinese', 'languages', 'journal', 'statistics', 'balance'];
   newViewIds.forEach(v => {
     if (!document.getElementById(v + 'View')) {
       const sec = document.createElement('section');
@@ -131,6 +132,7 @@
   moreSheet.className = 'more-sheet-backdrop hidden';
   moreSheet.id = 'moreSheet';
   const moreItems = [
+    { view: 'reading',    label: 'IELTS Reading',       icon: 'journal' },
     { view: 'tracker',    label: 'IELTS Tracker',       icon: 'grad' },
     { view: 'tracker',    label: 'IELTS Question Bank', icon: 'grad', bank: true },
     { view: 'dictation',  label: 'Dictation',           icon: 'headphones' },

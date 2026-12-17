@@ -813,10 +813,11 @@
       <div class="panel">
         <div class="panel-head">
           <h3>🎧 YouTube Listening & Dictation</h3>
-          <div class="seg" style="max-width:430px">
+          <div class="seg" style="max-width:580px">
             <button type="button" class="${dictTab === 'studio' ? 'on' : ''}" data-dtab="studio">🎧 Luyện nghe</button>
             <button type="button" class="${dictTab === 'new' ? 'on' : ''}" data-dtab="new">➕ Mở video mới</button>
             <button type="button" class="${dictTab === 'history' ? 'on' : ''}" data-dtab="history">📚 Lịch sử (${stats.totalLessons})</button>
+            <button type="button" data-dtab="reading-dict">📖 Reading Audio Dictation</button>
           </div>
         </div>
       </div>
@@ -877,7 +878,13 @@
     if (!e.target.closest('#dictSelMenu') && !e.target.closest('.dict-sent-text')) selMenu.classList.add('hidden');
 
     const tabBtn = e.target.closest('[data-dtab]');
-    if (tabBtn) { dictTab = tabBtn.dataset.dtab; renderDictation(); return; }
+    if (tabBtn) {
+      if (tabBtn.dataset.dtab === 'reading-dict') {
+        if (window.SWM_READING) window.SWM_READING.openPassageForDictation();
+        return;
+      }
+      dictTab = tabBtn.dataset.dtab; renderDictation(); return;
+    }
 
     const modeBtn = e.target.closest('[data-dmode]');
     if (modeBtn) { dictMode = modeBtn.dataset.dmode; renderDictation(); return; }

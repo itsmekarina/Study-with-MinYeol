@@ -1156,3 +1156,32 @@ html[data-theme="dark"] .swm-sync-pill[data-state="synced"] { color: #AEE3B6; }
 .swm-admin-card{background:#fff;border:1px solid var(--swm-border);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.5}
 .swm-admin-dlg input{background:#fff;font-size:16px}
 header .brand{user-select:none;-webkit-user-select:none;cursor:pointer}
+
+
+/* ===== v28: Advanced IELTS Reading & Listening Workspace ===== */
+.swm-rd-canvas{background:#FFFDFB;border:1px solid var(--swm-border);border-radius:16px;padding:18px 20px;color:var(--swm-ink);letter-spacing:.01em;word-break:break-word}
+.rd-hl{padding:1px 3px;border-radius:5px;cursor:pointer;transition:filter .12s}
+.rd-hl:hover{filter:brightness(.94)}
+.hl-yellow{background:#FFF0A6;color:#4E3A00}
+.hl-pink{background:#FFD6E2;color:#7A1834}
+.hl-blue{background:#D4EAFF;color:#144472}
+.hl-green{background:#D5F2D2;color:#1D521B}
+.hl-purple{background:#E8D8FA;color:#4D227D}
+
+.swm-rd-hlbar{position:absolute;z-index:90;display:flex;align-items:center;gap:5px;background:#fff;border:1.5px solid var(--swm-border);border-radius:999px;padding:5px 8px;box-shadow:0 10px 28px rgba(165,42,66,.2)}
+.swm-hl-dot{width:28px;height:28px;border-radius:999px;border:1px solid rgba(0,0,0,.08);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;padding:0}
+.swm-rd-dlg{width:min(700px,95vw);max-height:90vh;overflow:auto;border:1.5px solid var(--swm-border);border-radius:20px;padding:18px;background:#fff;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+.swm-audio-settings-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#FFF7F8;border:1px solid var(--swm-border);border-radius:14px;padding:10px 12px;margin-bottom:12px}
+.swm-rd-player{background:linear-gradient(180deg,#FFF9F7 0%,#FCEBED 100%);border:1px solid var(--swm-border);border-radius:16px;padding:14px}
+.swm-rd-prog{height:8px;background:rgba(165,42,66,.14);border-radius:999px;overflow:hidden;margin-top:10px}
+.swm-rd-prog > div{height:100%;background:var(--accent,#A52A42);border-radius:999px;transition:width .25s ease}
+.swm-rd-para-row{background:#FFFDFB;border:1px solid var(--swm-border);border-radius:12px;padding:10px 12px;transition:border-color .15s,background .15s}
+.swm-rd-para-row.active-para{border-color:var(--accent,#A52A42);background:#FFF4F6;box-shadow:0 4px 12px rgba(165,42,66,.1)}
+.swm-dict-box{background:#FFF9F7;border:1.5px dashed var(--swm-border);border-radius:16px;padding:14px}
+.dict-ok{color:#1E6B2B}
+.dict-miss{background:#FFF1BF;color:#7A5300;padding:1px 4px;border-radius:4px}
+.dict-wrong{color:#C62828;background:#FDE8EC;padding:1px 4px;border-radius:4px;margin:0 2px}
+@media(max-width:640px){
+  .swm-rd-canvas{padding:14px}
+  .swm-rd-dlg input,.swm-rd-dlg select,.swm-rd-dlg textarea{font-size:16px}
+}
