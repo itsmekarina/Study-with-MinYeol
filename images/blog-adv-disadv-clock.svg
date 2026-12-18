@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" role="img" aria-label="Discussion Clock 12 góc nhìn tìm ý IELTS Writing Task 2">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF9F7"/>
+      <stop offset="100%" stop-color="#FCEBED"/>
+    </linearGradient>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#A52A42" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+  <rect width="760" height="400" rx="24" fill="url(#bg1)" stroke="#F4D3DA" stroke-width="2"/>
+  <text x="380" y="38" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="800" fill="#A52A42">🕒 DISCUSSION CLOCK — 12 GÓC NHÌN TÌM Ý KHÔNG BAO GIỜ BÍ</text>
+  <text x="380" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12.5" fill="#7A5C63">Chọn 2–3 góc nhìn phù hợp nhất cho Body 1 (Thuận lợi) &amp; Body 2 (Bất lợi) theo công thức PEEL ♡</text>
+
+  <!-- Center Clock -->
+  <circle cx="230" cy="225" r="126" fill="#FFFFFF" stroke="#F0BCC8" stroke-width="3" filter="url(#sh)"/>
+  <circle cx="230" cy="225" r="46" fill="#FCEBED" stroke="#A52A42" stroke-width="2"/>
+  <text x="230" y="221" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#A52A42">TOPIC</text>
+  <text x="230" y="238" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#7A5C63">Task 2 ♡</text>
+
+  <!-- 12 spokes + pastel pills around clock -->
+  <g font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle">
+    <!-- 12h -->
+    <rect x="182" y="76" width="96" height="24" rx="12" fill="#FEF08A" stroke="#EAB308"/>
+    <text x="230" y="92" fill="#713F12">12. Giáo dục</text>
+    <!-- 1h -->
+    <rect x="282" y="98" width="96" height="24" rx="12" fill="#FBCFE8" stroke="#EC4899"/>
+    <text x="330" y="114" fill="#831843">1. Kinh tế</text>
+    <!-- 2h -->
+    <rect x="336" y="146" width="96" height="24" rx="12" fill="#BBF7D0" stroke="#22C55E"/>
+    <text x="384" y="162" fill="#14532D">2. Xã hội</text>
+    <!-- 3h -->
+    <rect x="348" y="213" width="96" height="24" rx="12" fill="#BFDBFE" stroke="#3B82F6"/>
+    <text x="396" y="229" fill="#1E3A8A">3. Sức khỏe</text>
+    <!-- 4h -->
+    <rect x="334" y="278" width="98" height="24" rx="12" fill="#E9D5FF" stroke="#A855F7"/>
+    <text x="383" y="294" fill="#581C87">4. Công nghệ</text>
+    <!-- 5h -->
+    <rect x="278" y="328" width="102" height="24" rx="12" fill="#FED7AA" stroke="#F97316"/>
+    <text x="329" y="344" fill="#7C2D12">5. Môi trường</text>
+    <!-- 6h -->
+    <rect x="180" y="352" width="100" height="24" rx="12" fill="#FEF08A" stroke="#EAB308"/>
+    <text x="230" y="368" fill="#713F12">6. Văn hóa</text>
+    <!-- 7h -->
+    <rect x="78" y="328" width="100" height="24" rx="12" fill="#FBCFE8" stroke="#EC4899"/>
+    <text x="128" y="344" fill="#831843">7. Pháp luật</text>
+    <!-- 8h -->
+    <rect x="24" y="278" width="100" height="24" rx="12" fill="#BBF7D0" stroke="#22C55E"/>
+    <text x="74" y="294" fill="#14532D">8. Tâm lý</text>
+    <!-- 9h -->
+    <rect x="14" y="213" width="100" height="24" rx="12" fill="#BFDBFE" stroke="#3B82F6"/>
+    <text x="64" y="229" fill="#1E3A8A">9. Gia đình</text>
+    <!-- 10h -->
+    <rect x="26" y="146" width="102" height="24" rx="12" fill="#E9D5FF" stroke="#A855F7"/>
+    <text x="77" y="162" fill="#581C87">10. Đạo đức</text>
+    <!-- 11h -->
+    <rect x="78" y="98" width="104" height="24" rx="12" fill="#FED7AA" stroke="#F97316"/>
+    <text x="130" y="114" fill="#7C2D12">11. Thời gian</text>
+  </g>
+
+  <!-- Right PEEL Summary Card -->
+  <rect x="468" y="88" width="268" height="278" rx="18" fill="#FFFFFF" stroke="#F4D3DA" stroke-width="2" filter="url(#sh)"/>
+  <text x="602" y="118" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="800" fill="#A52A42">🌸 CÔNG THỨC PEEL (4 BƯỚC)</text>
+
+  <rect x="486" y="134" width="232" height="46" rx="12" fill="#FEF08A"/>
+  <text x="500" y="154" font-family="system-ui, sans-serif" font-size="12.5" font-weight="800" fill="#713F12">P — Point (Luận điểm)</text>
+  <text x="500" y="170" font-family="system-ui, sans-serif" font-size="11" fill="#713F12">Nêu thẳng ý chính ngắn gọn</text>
+
+  <rect x="486" y="190" width="232" height="46" rx="12" fill="#FBCFE8"/>
+  <text x="500" y="210" font-family="system-ui, sans-serif" font-size="12.5" font-weight="800" fill="#831843">E — Explain (Giải thích Why?)</text>
+  <text x="500" y="226" font-family="system-ui, sans-serif" font-size="11" fill="#831843">In other words / To be more specific…</text>
+
+  <rect x="486" y="246" width="232" height="46" rx="12" fill="#BBF7D0"/>
+  <text x="500" y="266" font-family="system-ui, sans-serif" font-size="12.5" font-weight="800" fill="#14532D">E — Example (Ví dụ 5W1H)</text>
+  <text x="500" y="282" font-family="system-ui, sans-serif" font-size="11" fill="#14532D">Who · What · How · Where · When</text>
+
+  <rect x="486" y="302" width="232" height="46" rx="12" fill="#BFDBFE"/>
+  <text x="500" y="322" font-family="system-ui, sans-serif" font-size="12.5" font-weight="800" fill="#1E3A8A">L — Link (Chốt kết quả)</text>
+  <text x="500" y="338" font-family="system-ui, sans-serif" font-size="11" fill="#1E3A8A">Undoubtedly, this could enable…</text>
+</svg>

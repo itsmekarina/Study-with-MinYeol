@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" role="img" aria-label="Biểu đồ lượng khí thải CO2 bình quân đầu người tại 4 nước châu Âu 1967-2007">
+  <rect width="740" height="360" rx="22" fill="#FFF9F7" stroke="#F4D3DA" stroke-width="2"/>
+  <text x="370" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="800" fill="#A52A42">📈 Average CO₂ Emissions per Person (1967–2007)</text>
+  <text x="370" y="54" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#7A5C63">Đơn vị: metric tonnes per person · UK &amp; Sweden giảm · Italy &amp; Portugal tăng đều</text>
+
+  <!-- Plot Area -->
+  <rect x="74" y="72" width="520" height="220" rx="12" fill="#FFFFFF" stroke="#F4D3DA"/>
+  <!-- Gridlines Y (0 to 12, step 2) -->
+  <g stroke="#F8E3E8" stroke-width="1">
+    <line x1="74" y1="255" x2="594" y2="255"/><line x1="74" y1="219" x2="594" y2="219"/>
+    <line x1="74" y1="182" x2="594" y2="182"/><line x1="74" y1="145" x2="594" y2="145"/>
+    <line x1="74" y1="109" x2="594" y2="109"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="11" fill="#7A5C63" text-anchor="end">
+    <text x="66" y="294">0</text><text x="66" y="259">2</text><text x="66" y="223">4</text>
+    <text x="66" y="186">6</text><text x="66" y="149">8</text><text x="66" y="113">10</text><text x="66" y="79">12</text>
+  </g>
+  <!-- X Axis Years -->
+  <g font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#7A5C63" text-anchor="middle">
+    <text x="104" y="314">1967</text><text x="219" y="314">1977</text><text x="334" y="314">1987</text>
+    <text x="449" y="314">1997</text><text x="564" y="314">2007</text>
+  </g>
+
+  <!-- UK (Highest throughout: 10.9 -> 10.7 -> 9.8 -> 9.0 -> 8.8) -->
+  <polyline fill="none" stroke="#A52A42" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
+    points="104,92 219,96 334,112 449,127 564,131"/>
+  <!-- Sweden (8.6 -> 10.4 peak -> 6.9 -> 5.7 -> 5.4) -->
+  <polyline fill="none" stroke="#3B82F6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
+    points="104,134 219,101 334,165 449,187 564,193"/>
+  <!-- Italy (4.2 -> 6.2 -> 6.8 -> 7.4 -> 7.8) -->
+  <polyline fill="none" stroke="#22C55E" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
+    points="104,215 219,178 334,167 449,156 564,149"/>
+  <!-- Portugal (1.2 -> 2.3 -> 3.2 -> 5.1 -> 5.4) -->
+  <polyline fill="none" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
+    points="104,270 219,250 334,233 449,198 564,193"/>
+
+  <!-- Dots -->
+  <g>
+    <circle cx="104" cy="92" r="4.5" fill="#A52A42"/><circle cx="564" cy="131" r="4.5" fill="#A52A42"/>
+    <circle cx="219" cy="101" r="5" fill="#3B82F6" stroke="#fff" stroke-width="1.5"/>
+    <circle cx="564" cy="193" r="4.5" fill="#3B82F6"/>
+    <circle cx="104" cy="215" r="4.5" fill="#22C55E"/><circle cx="564" cy="149" r="4.5" fill="#22C55E"/>
+    <circle cx="104" cy="270" r="4.5" fill="#F59E0B"/>
+  </g>
+  <text x="219" y="88" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#1E3A8A">Peak ~10.4</text>
+
+  <!-- Legend Card -->
+  <rect x="608" y="84" width="116" height="196" rx="14" fill="#FFFFFF" stroke="#F4D3DA"/>
+  <text x="666" y="106" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#A52A42">Chú giải</text>
+  <g font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">
+    <circle cx="624" cy="132" r="5" fill="#A52A42"/><text x="636" y="136" fill="#4A2B33">UK (Cao nhất)</text>
+    <circle cx="624" cy="166" r="5" fill="#22C55E"/><text x="636" y="170" fill="#14532D">Italy (Tăng)</text>
+    <circle cx="624" cy="200" r="5" fill="#3B82F6"/><text x="636" y="204" fill="#1E3A8A">Sweden (Giảm)</text>
+    <circle cx="624" cy="234" r="5" fill="#F59E0B"/><text x="636" y="238" fill="#78350F">Portugal (×4.5)</text>
+  </g>
+  <text x="370" y="344" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" fill="#7A5C63">💡 Overview: KHÔNG ghi số liệu — chỉ nêu Xu hướng + Mức độ thay đổi mạnh nhất + Cao/Thấp nhất!</text>
+</svg>

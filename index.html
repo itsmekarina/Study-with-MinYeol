@@ -174,7 +174,7 @@ button.chip.topic{border:1px solid var(--line);background:#fffdf9;color:var(--in
 <dialog id="idDlg" aria-label="Ideas"></dialog>
 <dialog id="evDlg" aria-label="Ghi nhận lần gặp"><h3 id="evTitle">Ghi nhận lần gặp mới</h3><p class="small" id="evWord"></p><input type="hidden" id="evId"><input type="hidden" id="evWordId"><div class="field"><label>Loại hoạt động</label><select id="evType"></select></div><div class="field"><label>Kết quả ghi nhớ</label><div class="seg" id="evRes"></div></div><div class="field"><label>Ngữ cảnh / câu gặp (câu gốc từ tài liệu)</label><textarea id="evOrig"></textarea></div><div class="field"><label>Câu tôi tự viết</label><textarea id="evMine"></textarea></div><details class="more"><summary>+ Mở rộng: câu đã sửa, lỗi, ghi chú, nguồn</summary><div class="field"><label>Phiên bản câu đã sửa</label><textarea id="evFixed"></textarea></div><div class="field"><label>Lỗi đã mắc & giải thích ngắn</label><textarea id="evErr"></textarea></div><div class="field"><label>Ghi chú cá nhân</label><textarea id="evNote"></textarea></div><div class="field"><label>Link nguồn</label><input id="evUrl" placeholder="https://"></div><label class="chk"><input type="checkbox" id="evCheck"> Đánh dấu câu cần kiểm tra</label></details><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="secondary" id="evCancel" type="button">Hủy</button><button id="evSave" type="button">Lưu</button></div></dialog>
 <script>
-window.SWM_PERF = { navStart: performance.now(), version: 'sm-v35' };
+window.SWM_PERF = { navStart: performance.now(), version: 'sm-v36' };
 const $=id=>document.getElementById(id), KEY='englishPocketV3', URLKEY='englishPocketV3Url', DEFAULT_SCRIPT_URL='';
 let items=[], view='home', lastView='inbox', deck=[], deckIndex=0, revealed=false, reviewed=0;
 const langs={en:'Tiếng Anh',zh:'Tiếng Trung',ja:'Tiếng Nhật',ko:'Tiếng Hàn',other:'Khác'};
@@ -1162,14 +1162,6 @@ SX.setSaved(function(k){if(k!=='read')return _savedOfReading(k);
 const _CPsaveTitles=SX.CP.save;SX.CP.save=async function(...a){const v=await _CPsaveTitles(...a);titleOptions();return v};
 const _libRelatedNoDup=libRelated;
 libRelated=function(){_libRelatedNoDup();const el=$('libRel');if(!el)return;const ss=[...el.querySelectorAll('.sec')],sent=ss.find(z=>(z.querySelector('h4')?.textContent||'').includes('Mẫu câu & ví dụ đã lưu')),quotes=ss.find(z=>(z.querySelector('h4')?.textContent||'').includes('Quotes & câu gốc'));if(!sent||!quotes)return;const keys=new Set([...sent.querySelectorAll('.ev b')].map(b=>textKey6(b.textContent)));const rows=[...quotes.querySelectorAll('.ev')];rows.forEach(z=>{const t=(z.querySelector('span')?.textContent||'').replace(/^“|”$/g,'');if(keys.has(textKey6(t)))z.remove()});const left=quotes.querySelectorAll('.ev').length;if(!left)quotes.remove();else{const h=quotes.querySelector('h4');if(h)h.textContent=h.textContent.replace(/\(\d+\)/,'('+left+')')}};
-const _exRenderStats=SX.getRender();
-SX.setRender(function(){_exRenderStats();const v=$('exploreView');if(!v)return;const A=new Map(),add=(title,type,key)=>{title=String(title||'').trim();if(!title||title==='Dữ liệu gốc')return;const n=textKey6(title),z=A.get(n)||{title,words:new Set(),passages:new Set()};if(type==='word')z.words.add(key);else z.passages.add(key);A.set(n,z)};
- items.forEach(x=>{if(isV(x)&&toks6(x.phrase).length===1)add(x.title,'word',x.id);if(x.kind==='Mẫu câu')add(x.title,'passage',textKey6(x.phrase))});
- events.filter(e=>!e.deleted&&e.original).forEach(e=>{const title=String(e.note||'').split(' · ')[1]||'';add(title,'passage',textKey6(e.original))});
- if(window.IDEAS)IDEAS._A.ideas.filter(d=>!d.deleted&&String(d.source||'').includes(' · ')).forEach(d=>add(String(d.source).split(' · ')[1],d.idea||d.answer?'passage':'word',d.id));
- if(A.size){const rows=[...A.values()].map(z=>({title:z.title,words:z.words.size,passages:z.passages.size,score:z.words.size+z.passages.size})).sort((a,b)=>b.score-a.score).slice(0,8);
-  const box=document.createElement('div');box.className='panel';box.style.margin='10px 0';box.innerHTML='<h3>🏆 Nguồn đọc nhiều nhất</h3><p class="small">Xếp theo số mục đã lưu; số từ tính theo mục từ vựng riêng lẻ.</p>'+rows.map((z,i)=>'<div class="ev"><b>'+(i+1)+'. '+esc(z.title)+'</b><div class="small">🔤 '+z.words+' từ · 📖 '+z.passages+' câu / đoạn</div></div>').join('');const grid=v.querySelector('.exg');if(grid)v.insertBefore(box,grid)}
-});
 
 render();
 })();
@@ -1192,6 +1184,7 @@ render();
 <script src="./js/swm-dictation.js"></script>
 <script src="./js/swm-notebook.js"></script>
 <script src="./js/swm-blog.js"></script>
+<script src="./js/swm-blog-ielts-notes.js"></script>
 <script src="./js/swm-ielts-tracker.js"></script>
 <script src="./js/swm-journal-analytics.js"></script>
 <script src="./js/swm-firebase-config.js"></script>

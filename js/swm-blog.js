@@ -125,11 +125,11 @@
           return;
         }
         if (name === 'src') {
-          if (!/^(https?:\/\/|data:image\/(png|jpeg|jpg|gif|webp);base64,)/i.test(val)) node.removeAttribute(attr.name);
+          if (!/^(\.\/images\/|https?:\/\/|data:image\/(png|jpeg|jpg|gif|webp);base64,)/i.test(val)) node.removeAttribute(attr.name);
           return;
         }
         if (name === 'class') {
-          const safeCls = val.split(/\s+/).filter(c => /^swm-bblk/.test(c)).join(' ');
+          const safeCls = val.split(/\s+/).filter(c => /^(swm-bblk|swm-art)/.test(c)).join(' ');
           if (safeCls) node.setAttribute('class', safeCls);
           else node.removeAttribute('class');
           return;

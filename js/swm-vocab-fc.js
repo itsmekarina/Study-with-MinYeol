@@ -71,12 +71,13 @@
       document.getElementById(id).addEventListener('change', () => render());
     });
 
-    // CSV Import handler (non-destructive merge)
+    // CSV Import handler (UTF-8 BOM safe, non-destructive merge with duplicate check & confirmation)
     document.getElementById('swmCsvIn').addEventListener('change', async e => {
       const f = e.target.files[0];
       if (!f) return;
       try {
-        const text = (await f.text()).replace(/^\ufeff/, '');
+        const buf = await f.arrayBuffer();
+        const text = new TextDecoder('utf-8').decode(buf).replace(/^\ufeff/, '');
         const rows = parseCsv(text);
         if (rows.length < 2) throw new Error('File CSV trống hoặc thiếu tiêu đề.');
         const head = rows[0].map(h => h.trim().toLowerCase());
@@ -88,35 +89,80 @@
         const iTopic = idx('topic', 'chủ đề');
         const iEx = idx('example', 'ví dụ');
         const iLevel = idx('level', 'level_tag', 'cấp độ');
-        if (iPhrase < 0) throw new Error('Không tìm thấy cột "phrase" hoặc "word" trong CSV.');
-        let added = 0;
+        const iPos = idx('pos', 'part_of_speech', 'từ loại');
+        const iType = idx('type', 'loại');
+        const iSource = idx('source', 'nguồn');
+        const iStatus = idx('status', 'trạng thái');
+        if (iPhrase < 0) throw new Error('Không tìm thấy cột "phrase", "word" hoặc "term" trong CSV.');
+
+        const newRows = [];
+        const dupPairs = [];
         for (let r = 1; r < rows.length; r++) {
           const row = rows[r];
           const phrase = (row[iPhrase] || '').trim();
           if (!phrase) continue;
           const lang = (iLang >= 0 && langs[row[iLang]?.trim()]) ? row[iLang].trim() : (detect(phrase) || 'en');
-          if (items.some(x => x.lang === lang && norm(x.phrase) === norm(phrase))) continue;
-          const nowIso = new Date().toISOString();
+          const meaning = iMean >= 0 ? (row[iMean] || '').trim() : '';
+          const pron = iPron >= 0 ? (row[iPron] || '').trim() : '';
+          const topic = iTopic >= 0 ? (row[iTopic] || '').trim() : '';
+          const ex = iEx >= 0 ? (row[iEx] || '').trim() : '';
+          const level = iLevel >= 0 ? (row[iLevel] || '').trim() : '';
+          const posVal = iPos >= 0 ? (row[iPos] || '').trim() : '';
+          const typeVal = iType >= 0 ? (row[iType] || '').trim() : '';
+          const source = (iSource >= 0 && (row[iSource] || '').trim()) ? (row[iSource] || '').trim() : 'CSV Import';
+          const rawStatus = iStatus >= 0 ? (row[iStatus] || '').trim().toLowerCase() : '';
+          const statusVal = (rawStatus === 'done' || rawStatus === 'đã xử lý' || meaning) ? 'done' : 'pending';
+          const existing = items.find(x => x.lang === lang && norm(x.phrase) === norm(phrase));
+          const parsed = { lang, phrase, meaning, pron, topic, ex, level, pos: posVal || typeVal, source, status: statusVal };
+          if (existing) dupPairs.push({ existing, parsed });
+          else newRows.push(parsed);
+        }
+
+        let updated = 0, skipped = dupPairs.length;
+        if (dupPairs.length > 0) {
+          const sample = dupPairs.slice(0, 5).map(d => d.parsed.phrase).join(', ');
+          if (confirm(`Phát hiện ${dupPairs.length} từ đã tồn tại (${sample}${dupPairs.length > 5 ? '...' : ''}).\n\nBấm OK để CẬP NHẬT bổ sung thông tin (IPA, nghĩa, ví dụ, nguồn) cho các từ trùng, hoặc Cancel để BỎ QUA các từ trùng?`)) {
+            const nowIso = new Date().toISOString();
+            dupPairs.forEach(({ existing, parsed }) => {
+              if (parsed.meaning && !existing.meaning) existing.meaning = parsed.meaning;
+              if (parsed.pron && !existing.pronunciation) existing.pronunciation = parsed.pron;
+              if (parsed.ex && !existing.example) existing.example = parsed.ex;
+              if (parsed.topic && !existing.topic) existing.topic = parsed.topic;
+              if (parsed.level && !existing.level) existing.level = parsed.level;
+              if (parsed.pos && !existing.pos) existing.pos = parsed.pos;
+              if (parsed.source && (!existing.source || existing.source === 'Khác')) existing.source = parsed.source;
+              existing.status = parsed.status || existing.status;
+              existing.updatedAt = nowIso;
+              updated++;
+            });
+            skipped = 0;
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        newRows.forEach(p => {
           items.unshift({
             id: makeId(),
-            lang,
+            lang: p.lang,
             kind: 'Từ / cụm từ',
-            phrase,
-            meaning: iMean >= 0 ? (row[iMean] || '').trim() : '',
-            pronunciation: iPron >= 0 ? (row[iPron] || '').trim() : '',
-            topic: iTopic >= 0 ? (row[iTopic] || '').trim() : '',
-            example: iEx >= 0 ? (row[iEx] || '').trim() : '',
-            level: iLevel >= 0 ? (row[iLevel] || '').trim() : '',
-            source: 'CSV Import',
-            status: (iMean >= 0 && (row[iMean] || '').trim()) ? 'done' : 'pending',
+            phrase: p.phrase,
+            meaning: p.meaning,
+            pronunciation: p.pron,
+            topic: p.topic,
+            example: p.ex,
+            level: p.level,
+            pos: p.pos,
+            source: p.source,
+            title: p.source,
+            status: p.status,
             createdAt: nowIso,
             updatedAt: nowIso
           });
-          added++;
-        }
+        });
+
         persist();
         render();
-        SWM.toast(`Đã nhập ${added} từ vựng mới từ CSV ♡`, 'ok');
+        SWM.toast(`Đã nhập ${newRows.length} từ mới${updated ? `, cập nhật ${updated} từ trùng` : ''}${skipped ? `, bỏ qua ${skipped} từ trùng` : ''} từ CSV ♡`, 'ok');
       } catch (err) {
         SWM.toast('Lỗi nhập CSV: ' + err.message, 'err');
       }
@@ -257,6 +303,240 @@
     const rToolbar = revView.querySelector('.toolbar');
     revView.insertBefore(fcBar, rToolbar);
 
+    // Add Quiz-App Meaning Modes (Type Meaning + 4-Choice Quiz) at the top of #rStyle
+    const rStyle = document.getElementById('rStyle');
+    if (rStyle && !rStyle.querySelector('option[value="quiz_type"]')) {
+      rStyle.insertAdjacentHTML('afterbegin', `
+        <option value="quiz_type">✍️ Quiz: Điền nghĩa (gõ đáp án)</option>
+        <option value="quiz_mc">🎯 Quiz: Chọn 4 đáp án nghĩa</option>
+      `);
+      rStyle.value = 'quiz_type';
+    }
+
+    // Quiz-App UI Container inside .review-card
+    const rCard = revView.querySelector('.review-card');
+    let quizHud = document.getElementById('swmQuizHud');
+    let quizBox = document.getElementById('swmQuizBox');
+    if (rCard && !quizBox) {
+      quizHud = document.createElement('div');
+      quizHud.id = 'swmQuizHud';
+      quizHud.className = 'swm-quiz-hud hidden';
+      const rCnt = document.getElementById('rCount');
+      if (rCnt) rCnt.after(quizHud);
+
+      quizBox = document.createElement('div');
+      quizBox.id = 'swmQuizBox';
+      quizBox.className = 'swm-quiz-box hidden';
+      const rRateEl = document.getElementById('rRate');
+      if (rRateEl) rRateEl.before(quizBox);
+      else rCard.appendChild(quizBox);
+    }
+
+    let quizStreak = 0, quizOk = 0, quizTotal = 0;
+    let quizAnswered = false, quizLastCorrect = false, quizHintUsed = false;
+    let quizMcChoices = [];
+
+    function stripAccents(s) {
+      return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+    }
+    function cleanMeaning(s) {
+      return String(s || '')
+        .toLowerCase()
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    function isMeaningMatch(userRaw, targetRaw) {
+      const u = cleanMeaning(userRaw);
+      if (!u || u.length < 2) return false;
+      const uNoAcc = stripAccents(u);
+      const senses = String(targetRaw || '').split(/[,;/·\n|]+/).map(cleanMeaning).filter(Boolean);
+      const fullClean = cleanMeaning(targetRaw);
+      if (fullClean) senses.push(fullClean);
+      for (const s of senses) {
+        if (!s) continue;
+        if (u === s || (uNoAcc.length >= 3 && uNoAcc === stripAccents(s))) return true;
+        if (s.includes(u) && u.length >= Math.min(4, s.length)) return true;
+        if (u.includes(s) && s.length >= 3) return true;
+        const uWords = u.split(' ').filter(w => w.length >= 2);
+        const sWords = s.split(' ').filter(w => w.length >= 2);
+        if (uWords.length && sWords.length) {
+          const hit = uWords.filter(w => sWords.includes(w) || sWords.some(sw => stripAccents(sw) === stripAccents(w))).length;
+          if (hit / Math.max(uWords.length, sWords.length) >= 0.6) return true;
+        }
+      }
+      return false;
+    }
+
+    function buildMcChoices(card) {
+      const correctText = (card.meaning || card.definition || '').trim();
+      const pool = items.filter(it =>
+        it.id !== card.id &&
+        it.status === 'done' &&
+        (it.meaning || it.definition) &&
+        (!card.lang || it.lang === card.lang) &&
+        cleanMeaning(it.meaning || it.definition) !== cleanMeaning(correctText)
+      );
+      // Fallback to any language if pool < 3
+      const fallbackPool = pool.length >= 3 ? pool : items.filter(it =>
+        it.id !== card.id && (it.meaning || it.definition) &&
+        cleanMeaning(it.meaning || it.definition) !== cleanMeaning(correctText)
+      );
+      const shuffled = fallbackPool.slice().sort(() => Math.random() - 0.5);
+      const distractors = [];
+      const seen = new Set([cleanMeaning(correctText)]);
+      for (const d of shuffled) {
+        const txt = (d.meaning || d.definition || '').trim();
+        const k = cleanMeaning(txt);
+        if (txt && !seen.has(k)) {
+          seen.add(k);
+          distractors.push({ text: txt, correct: false });
+          if (distractors.length === 3) break;
+        }
+      }
+      const opts = [{ text: correctText, correct: true }, ...distractors].sort(() => Math.random() - 0.5);
+      return opts;
+    }
+
+    function renderQuizHud() {
+      if (!quizHud) return;
+      const sty = document.getElementById('rStyle')?.value || '';
+      const isQuiz = sty === 'quiz_type' || sty === 'quiz_mc';
+      quizHud.classList.toggle('hidden', !isQuiz);
+      if (!isQuiz) return;
+      const pct = quizTotal ? Math.round((quizOk / quizTotal) * 100) : 0;
+      quizHud.innerHTML = `
+        <span class="swm-q-pill">🔥 Chuỗi đúng: <b>${quizStreak}</b></span>
+        <span class="swm-q-pill">🎯 Chính xác: <b>${quizOk}/${quizTotal}</b>${quizTotal ? ` (${pct}%)` : ''}</span>
+      `;
+    }
+
+    function finishQuizCard(isOk) {
+      revealed = true;
+      rate(isOk ? 2 : 0);
+    }
+
+    function renderQuizMode(card) {
+      if (!quizBox) return;
+      const sty = document.getElementById('rStyle')?.value || '';
+      const isQuiz = sty === 'quiz_type' || sty === 'quiz_mc';
+      const rRev = document.getElementById('rReveal');
+      const rRateEl = document.getElementById('rRate');
+      renderQuizHud();
+      if (!isQuiz || !card) {
+        quizBox.classList.add('hidden');
+        quizBox.innerHTML = '';
+        if (rRev) rRev.classList.remove('hidden');
+        return;
+      }
+
+      quizBox.classList.remove('hidden');
+      if (rRev) rRev.classList.add('hidden');
+      if (rRateEl) rRateEl.classList.add('hidden');
+
+      const targetMeaning = (card.meaning || card.definition || '').trim();
+      if (sty === 'quiz_type') {
+        const hintWords = targetMeaning.split(/\s+/).filter(Boolean);
+        const hintStr = hintWords.length ? (hintWords[0].slice(0, 3) + '…' + (hintWords.length > 1 ? ` (${hintWords.length} từ)` : '')) : '';
+        quizBox.innerHTML = `
+          <div class="swm-quiz-type-wrap">
+            ${card.pronunciation ? `<div class="small" style="margin-bottom:6px">${esc(card.pronunciation)}</div>` : ''}
+            <div class="swm-quiz-input-row">
+              <input id="swmQuizIn" type="text" autocomplete="off" placeholder="✍️ Nhập nghĩa tiếng Việt của từ này rồi nhấn Enter…" ${quizAnswered ? 'disabled' : ''}>
+              ${!quizAnswered ? '<button type="button" id="swmQuizCheckBtn">✓ Kiểm tra</button>' : ''}
+            </div>
+            ${!quizAnswered ? `
+              <div class="row" style="justify-content:center;gap:8px;margin-top:8px">
+                <button type="button" class="secondary" id="swmQuizHintBtn" style="font-size:12px;padding:5px 10px">💡 Gợi ý</button>
+                <button type="button" class="secondary" id="swmQuizDontKnowBtn" style="font-size:12px;padding:5px 10px">👀 Xem đáp án</button>
+              </div>
+              <div id="swmQuizHintTxt" class="small" style="margin-top:6px;color:var(--accent,#A52A42)">${quizHintUsed ? '💡 Gợi ý: ' + esc(hintStr) : ''}</div>
+            ` : `
+              <div class="swm-quiz-fb ${quizLastCorrect ? 'ok' : 'err'}">
+                <div style="font-weight:800;font-size:14.5px">${quizLastCorrect ? '🎉 Chính xác! +1 Chuỗi đúng 🔥' : '💡 Chưa khớp — Đáp án đúng:'}</div>
+                <div style="margin-top:4px;font-size:15px;font-weight:700">${esc(targetMeaning)}</div>
+                ${card.example ? `<div class="small" style="margin-top:5px;font-style:italic">“${esc(card.example.split('\n')[0])}”</div>` : ''}
+                <div class="row" style="justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap">
+                  ${quizLastCorrect
+                    ? '<button type="button" id="swmQuizNextOk">Tiếp tục (Enter) →</button>'
+                    : '<button type="button" class="danger" id="swmQuizNextFail">😵 Ôn lại sau (Enter)</button><button type="button" class="soft" id="swmQuizOverrideOk">✅ Vẫn tính Đúng (đồng nghĩa)</button>'}
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+        const inp = quizBox.querySelector('#swmQuizIn');
+        if (inp && !quizAnswered) {
+          setTimeout(() => inp.focus(), 40);
+          inp.onkeydown = e => {
+            if (e.key === 'Enter') { e.preventDefault(); checkTypedAnswer(); }
+          };
+        }
+        const checkTypedAnswer = () => {
+          const val = (quizBox.querySelector('#swmQuizIn')?.value || '').trim();
+          if (!val) return;
+          quizAnswered = true;
+          quizTotal++;
+          quizLastCorrect = isMeaningMatch(val, targetMeaning);
+          if (quizLastCorrect) { quizOk++; quizStreak++; }
+          else { quizStreak = 0; }
+          renderQuizMode(card);
+        };
+        const chkBtn = quizBox.querySelector('#swmQuizCheckBtn');
+        if (chkBtn) chkBtn.onclick = checkTypedAnswer;
+        const hintBtn = quizBox.querySelector('#swmQuizHintBtn');
+        if (hintBtn) hintBtn.onclick = () => { quizHintUsed = true; renderQuizMode(card); };
+        const dkBtn = quizBox.querySelector('#swmQuizDontKnowBtn');
+        if (dkBtn) dkBtn.onclick = () => { quizAnswered = true; quizTotal++; quizLastCorrect = false; quizStreak = 0; renderQuizMode(card); };
+        const nextOk = quizBox.querySelector('#swmQuizNextOk');
+        if (nextOk) nextOk.onclick = () => finishQuizCard(true);
+        const nextFail = quizBox.querySelector('#swmQuizNextFail');
+        if (nextFail) nextFail.onclick = () => finishQuizCard(false);
+        const ovOk = quizBox.querySelector('#swmQuizOverrideOk');
+        if (ovOk) ovOk.onclick = () => { quizOk++; quizStreak++; finishQuizCard(true); };
+      } else if (sty === 'quiz_mc') {
+        if (!quizMcChoices.length) quizMcChoices = buildMcChoices(card);
+        quizBox.innerHTML = `
+          ${card.pronunciation ? `<div class="small" style="margin-bottom:8px">${esc(card.pronunciation)}</div>` : ''}
+          <div class="swm-quiz-mc-grid">
+            ${quizMcChoices.map((ch, idx) => `
+              <button type="button" class="swm-quiz-mc-btn ${quizAnswered ? (ch.correct ? 'is-ok' : (ch._picked ? 'is-err' : 'is-dim')) : ''}" data-mc-idx="${idx}" ${quizAnswered ? 'disabled' : ''}>
+                <span class="swm-mc-key">${idx + 1}</span>
+                <span>${esc(ch.text)}</span>
+              </button>
+            `).join('')}
+          </div>
+          ${quizAnswered ? `
+            <div class="swm-quiz-fb ${quizLastCorrect ? 'ok' : 'err'}" style="margin-top:10px">
+              <div style="font-weight:800">${quizLastCorrect ? '🎉 Chuẩn rồi! +1 Chuỗi đúng 🔥' : '💡 Đáp án đúng: ' + esc(targetMeaning)}</div>
+              ${card.example ? `<div class="small" style="margin-top:4px;font-style:italic">“${esc(card.example.split('\n')[0])}”</div>` : ''}
+              <div class="row" style="justify-content:center;margin-top:8px">
+                <button type="button" id="swmQuizMcNext">${quizLastCorrect ? 'Câu tiếp theo (Enter) →' : '😵 Ôn lại sau (Enter) →'}</button>
+              </div>
+            </div>
+          ` : ''}
+        `;
+        quizBox.querySelectorAll('[data-mc-idx]').forEach(btn => {
+          btn.onclick = () => {
+            if (quizAnswered) return;
+            const i = Number(btn.dataset.mcIdx);
+            const picked = quizMcChoices[i];
+            if (!picked) return;
+            picked._picked = true;
+            quizAnswered = true;
+            quizTotal++;
+            quizLastCorrect = !!picked.correct;
+            if (quizLastCorrect) { quizOk++; quizStreak++; }
+            else { quizStreak = 0; }
+            renderQuizMode(card);
+          };
+        });
+        const mcNext = quizBox.querySelector('#swmQuizMcNext');
+        if (mcNext) mcNext.onclick = () => finishQuizCard(quizLastCorrect);
+      }
+    }
+
     // Add Difficult-only & Favorite-only review modes
     const rMode = document.getElementById('rMode');
     if (rMode) {
@@ -277,19 +557,20 @@
       `;
     }
 
-    // Override buildDeck & rate to support 4 ratings + difficult/favorite modes while preserving x.srs
+    // Override buildDeck & rate to support 4 ratings + quiz_type/quiz_mc + difficult/favorite modes while preserving x.srs
     const origBuildDeck = window.buildDeck;
     window.buildDeck = function () {
       const m = document.getElementById('rMode').value;
-      if (m !== 'difficult' && m !== 'favorite') return origBuildDeck();
-      const l = document.getElementById('rLang').value;
       const sty = document.getElementById('rStyle').value;
+      if (m !== 'difficult' && m !== 'favorite' && sty !== 'quiz_type' && sty !== 'quiz_mc') return origBuildDeck();
+      const l = document.getElementById('rLang').value;
       const top = document.getElementById('rTopic').value;
-      deck = items.filter(x =>
-        x.status === 'done' && x.phrase &&
-        (m === 'difficult' ? (x.difficult === '1' || x.difficult === true) : (x.favorite === '1' || x.favorite === true)) &&
+      const baseList = m === 'all' ? items.filter(x => x.status === 'done' && x.phrase)
+        : m === 'due' ? dueList()
+        : items.filter(x => x.status === 'done' && x.phrase && (m === 'difficult' ? (x.difficult === '1' || x.difficult === true) : (x.favorite === '1' || x.favorite === true)));
+      deck = baseList.filter(x =>
         (!l || x.lang === l) &&
-        (({ cloze: clozable, rev: y => !!(y.meaning || y.definition) }[sty] || (() => true))(x)) &&
+        (({ cloze: clozable, rev: y => !!(y.meaning || y.definition), quiz_type: y => !!(y.meaning || y.definition), quiz_mc: y => !!(y.meaning || y.definition) }[sty] || (() => true))(x)) &&
         (!top || topicOf(x) === top)
       );
       deckIndex = 0; revealed = false; reviewed = 0; clearPractice(); showCard();
@@ -297,6 +578,7 @@
 
     const origShowCard = window.showCard;
     window.showCard = function () {
+      quizAnswered = false; quizLastCorrect = false; quizHintUsed = false; quizMcChoices = [];
       const rc = document.querySelector('.review-card');
       if (rc) {
         rc.classList.add('flipping');
@@ -314,6 +596,7 @@
         document.getElementById('ivl2').textContent = dGood + ' ngày';
         document.getElementById('ivl3').textContent = dEasy + ' ngày';
       }
+      renderQuizMode(x);
       renderFcStats();
     };
 
@@ -346,6 +629,24 @@
 
     document.addEventListener('keydown', e => {
       if (view !== 'review' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      const sty = document.getElementById('rStyle')?.value || '';
+      if (sty === 'quiz_mc') {
+        if (!quizAnswered && ['1', '2', '3', '4'].includes(e.key)) {
+          const btn = quizBox?.querySelector(`[data-mc-idx="${Number(e.key) - 1}"]`);
+          if (btn) { e.preventDefault(); btn.click(); }
+          return;
+        }
+        if (quizAnswered && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          finishQuizCard(quizLastCorrect);
+          return;
+        }
+      }
+      if (sty === 'quiz_type' && quizAnswered && e.key === 'Enter') {
+        e.preventDefault();
+        finishQuizCard(quizLastCorrect);
+        return;
+      }
       if (e.key === '4') rate(3);
     });
   }

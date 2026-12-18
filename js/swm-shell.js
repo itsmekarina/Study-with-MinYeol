@@ -4,11 +4,10 @@
     {
       title: 'MAIN',
       items: [
-        { view: 'home',     label: 'Tổng quan',       icon: 'home' },
-        { view: 'blog',     label: 'Blog / Journal',  icon: 'journal' },
-        { view: 'notebook', label: 'Knowledge Base',  icon: 'vocab' },
-        { view: 'planner',  label: 'Study Planner',   icon: 'calendar' },
-        { view: 'journal',  label: 'Study Journal',   icon: 'journal' }
+        { view: 'home',     label: 'Tổng quan',          icon: 'home' },
+        { view: 'blog',     label: 'Blog & IELTS Notes', icon: 'journal' },
+        { view: 'notebook', label: 'Knowledge Base',     icon: 'vocab' },
+        { view: 'planner',  label: 'Study Planner',      icon: 'calendar' }
       ]
     },
     {
@@ -21,7 +20,6 @@
         { view: 'review',    label: 'Flashcard',        icon: 'layers', badgeId: 'dueBadge' },
         { view: 'dictation', label: 'YouTube Dictation',icon: 'headphones' },
         { view: 'tracker',   label: 'IELTS Tracker',  icon: 'chart' },
-        { view: 'lessons',   label: 'English · IELTS', icon: 'grad' },
         { view: 'chinese',   label: 'Chinese · HSK',  icon: 'languages' },
         { view: 'languages', label: 'Ngôn ngữ khác',  icon: 'globe' }
       ]
@@ -183,7 +181,7 @@
         { view: 'reading',   label: 'Dictation Center',    icon: 'headphones', pmode: 'dictation' },
         { view: 'tracker',   label: 'IELTS Tracker',       icon: 'grad' },
         { view: 'tracker',   label: 'IELTS Question Bank', icon: 'grad',       bank: true },
-        { view: 'lessons',   label: 'IELTS Lessons',       icon: 'grad' },
+        { view: 'blog',      label: 'Blog & IELTS Notes',  icon: 'journal' },
         { view: 'dictation', label: 'YouTube Dictation',   icon: 'headphones' }
       ]
     },
@@ -195,7 +193,6 @@
         { view: 'notebook',  label: 'Knowledge Base',      icon: 'vocab' },
         { view: 'review',    label: 'Flashcards',          icon: 'layers' },
         { view: 'chinese',   label: 'Chinese HSK',         icon: 'languages' },
-        { view: 'journal',   label: 'Study Journal',       icon: 'journal' },
         { view: 'explore',   label: 'Khám phá',            icon: 'compass' }
       ]
     },

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 360" width="740" height="360" role="img" aria-label="Biểu đồ Two Islands 2001-2015 với 4 mốc trọng tâm của St. Martin's">
+  <rect width="740" height="360" rx="22" fill="#FFF9F7" stroke="#F4D3DA" stroke-width="2"/>
+  <text x="370" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="800" fill="#A52A42">🏝️ Visitors to Two Islands (2001–2015) — 4 Mốc Trọng Tâm</text>
+  <text x="370" y="54" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#7A5C63">Không kể lể từng năm! Chỉ chọn ① Start → ② Drop → ③ Stagnation → ④ Peak ♡</text>
+
+  <rect x="74" y="72" width="520" height="220" rx="12" fill="#FFFFFF" stroke="#F4D3DA"/>
+  <g stroke="#F8E3E8" stroke-width="1">
+    <line x1="74" y1="260" x2="594" y2="260"/><line x1="74" y1="229" x2="594" y2="229"/>
+    <line x1="74" y1="198" x2="594" y2="198"/><line x1="74" y1="167" x2="594" y2="167"/>
+    <line x1="74" y1="136" x2="594" y2="136"/><line x1="74" y1="105" x2="594" y2="105"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#7A5C63" text-anchor="end">
+    <text x="66" y="294">0</text><text x="66" y="264">1,000</text><text x="66" y="233">2,000</text>
+    <text x="66" y="202">3,000</text><text x="66" y="171">4,000</text><text x="66" y="140">5,000</text>
+    <text x="66" y="109">6,000</text><text x="66" y="82">7,000</text>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#7A5C63" text-anchor="middle">
+    <text x="104" y="314">2001</text><text x="202" y="314">2004</text><text x="235" y="314">2005</text>
+    <text x="366" y="314">2009</text><text x="465" y="314">2012</text><text x="564" y="314">2015</text>
+  </g>
+
+  <!-- St. Martin's (4000 -> 5000 in 2004 -> 3200 in 2005 -> stagnation ~4100 2006-2012 -> Peak 6500 in 2015) -->
+  <polyline fill="none" stroke="#A52A42" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"
+    points="104,167 202,136 235,192 268,164 366,162 465,161 564,89"/>
+  <!-- St. Peter's (1500 -> gradual rise to 3100) -->
+  <polyline fill="none" stroke="#8B5CF6" stroke-width="2.8" stroke-dasharray="6,4" stroke-linecap="round"
+    points="104,244 235,232 366,214 465,204 564,195"/>
+
+  <!-- 4 Anchor Callout Badges -->
+  <g font-family="system-ui, sans-serif" font-size="10.5" font-weight="800">
+    <circle cx="104" cy="167" r="6" fill="#FEF08A" stroke="#A52A42" stroke-width="2"/>
+    <text x="104" y="152" text-anchor="middle" fill="#A52A42">① Start (~4,000)</text>
+
+    <circle cx="235" cy="192" r="6" fill="#FBCFE8" stroke="#A52A42" stroke-width="2"/>
+    <text x="235" y="212" text-anchor="middle" fill="#831843">② Drop (~3,200)</text>
+
+    <rect x="284" y="140" width="166" height="20" rx="10" fill="#BBF7D0" stroke="#22C55E"/>
+    <text x="367" y="154" text-anchor="middle" fill="#14532D">③ Stagnation (4,000–4,200)</text>
+
+    <circle cx="564" cy="89" r="6.5" fill="#FEF08A" stroke="#A52A42" stroke-width="2.2"/>
+    <text x="530" y="84" text-anchor="end" fill="#A52A42">④ Peak 6,500 ✨</text>
+  </g>
+
+  <!-- Legend -->
+  <rect x="608" y="96" width="118" height="140" rx="14" fill="#FFFFFF" stroke="#F4D3DA"/>
+  <text x="667" y="118" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#A52A42">Hai hòn đảo</text>
+  <line x1="618" y1="146" x2="644" y2="146" stroke="#A52A42" stroke-width="3.4"/>
+  <text x="650" y="150" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#4A2B33">St. Martin's</text>
+  <line x1="618" y1="184" x2="644" y2="184" stroke="#8B5CF6" stroke-width="2.8" stroke-dasharray="5,3"/>
+  <text x="650" y="188" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#5B21B6">St. Peter's</text>
+  <text x="370" y="344" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" fill="#7A5C63">🌸 Mẹo: Kết hợp 3 cấu trúc GRA (S+V+ADV · There was a/an ADJ+N · 2015 saw a/an ADJ+N)!</text>
+</svg>
