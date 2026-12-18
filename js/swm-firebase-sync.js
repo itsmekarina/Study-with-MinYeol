@@ -9,36 +9,42 @@
  */
 (() => {
   const FB_VER = '11.1.0';
+  const ADMIN_EMAIL = 'maithuatwork@gmail.com';
   const FB_CFG_KEY = 'swmFirebaseConfigV1';
-  const FB_CURSOR_KEY = 'swmFirebaseCursorV1';
-  const FB_MIGRATED_KEY = 'swmFirebaseMigratedV1';
+  const FB_CURSOR_KEY = 'swmPublicCursorV1';
+  const FB_MIGRATED_KEY = 'swmPublicMigratedV1';
   const FB_PENDING_KEY = 'swmFbPendingStoresV1';
-  const FB_LAST_FULL_KEY = 'swmFbLastFullSyncV1';
+  const FB_LAST_FULL_KEY = 'swmPublicLastFullSyncV1';
   const FB_CREATED_AT_KEY = 'swmFbCreatedAtV1';
-  const FB_HYDRATION_KEY = 'swmFbHydrationV1';
+  const FB_HYDRATION_KEY = 'swmPublicHydrationV1';
   const FB_SYNCED_HASHES_KEY = 'swmFbSyncedHashesV1';
   const FB_PENDING_DELETES_KEY = 'swmFbPendingDeletesV1';
   const TOMBSTONE_KEY = 'swmTombstonesV1';
   const DEVICE_KEY = 'swmDeviceIdV1';
   const CONFLICT_KEY = 'swmConflictsV1';
-  const CURSOR_OVERLAP_MS = 60000; // 60s safety window prevents missing same-timestamp or clock-skewed docs
-  const FULL_RECONCILE_MS = 24 * 60 * 60 * 1000; // 24h full safety reconcile
+  const CURSOR_OVERLAP_MS = 60000;
+  const FULL_RECONCILE_MS = 24 * 60 * 60 * 1000;
   const RETRY_BACKOFF_MS = [5000, 15000, 30000, 60000];
   let retryAttempt = 0;
   let retryTimer = null;
   let lastSyncError = '';
   let hydratedColsThisSession = new Set();
 
-  // Official Local-First Sync States (sole source of truth for #swmSyncPill)
+  // Official Shared Public DB Sync States
   const SYNC_LABELS = {
-    local:          '💾 Lưu trên thiết bị',
-    pending:        '🕓 Chờ đồng bộ',
+    local:          '🌐 Dữ liệu Public',
+    loading:        '☁️ Đang tải dữ liệu Public...',
+    pending:        '🕓 Chờ lưu Cloud',
     syncing:        '☁️ Đang đồng bộ...',
     synced:         '☁️ Đã đồng bộ',
     offline:        '📴 Offline',
-    auth_required:  '🔐 Cần đăng nhập để đồng bộ',
+    auth_required:  '🔐 Cần xác minh Admin',
     error:          '⚠️ Lỗi đồng bộ'
   };
+
+  function isAdminUser(u) {
+    return !!(u && u.emailVerified && String(u.email || '').toLowerCase() === ADMIN_EMAIL);
+  }
 
   const ARRAY_STORE_COLLECTION = {
     englishPocketV3:  'items',
@@ -154,8 +160,7 @@
   }
   function computeSignedOutState() {
     if (!navigator.onLine) return 'offline';
-    const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
-    return hasPending ? 'auth_required' : 'local';
+    return isCloudHydrated() ? 'synced' : 'local';
   }
   function recordLocalTombstone(storeKey, recId, deletedAtIso) {
     const tb = safeParse(rawGetItem.call(localStorage, TOMBSTONE_KEY), {});
@@ -214,7 +219,7 @@
     }, wait);
   }
   async function flushPendingStores() {
-    if (!currentUser || !currentUser.emailVerified || !navigator.onLine) return;
+    if (!isAdminUser(currentUser) || !navigator.onLine) return;
     const pending = [...getPendingStores()];
     for (const k of pending) {
       await pushStoreDiff(k);
@@ -232,7 +237,7 @@
   }
   function isCloudHydrated() { return !!getHydration().hydrated; }
 
-  // Ensure sole Firebase Sync Status pill exists in header
+  // Ensure sole Firebase Sync Status pill + visible Header Account/Login button exist in header
   function ensureSyncPill() {
     let pill = document.getElementById('swmSyncPill');
     if (!pill) {
@@ -240,13 +245,50 @@
       pill.id = 'swmSyncPill';
       pill.type = 'button';
       pill.className = 'swm-sync-pill';
-      pill.title = 'Trạng thái đồng bộ Firebase (nhấn để xem chi tiết)';
+      pill.title = 'Trạng thái đồng bộ dữ liệu Public (nhấn để xem chi tiết)';
       const hdrRight = document.querySelector('header .header-right');
       if (hdrRight) hdrRight.insertBefore(pill, hdrRight.firstChild);
     }
     pill.onclick = openSyncStatusModal;
+    ensureAccountButton();
     return pill;
   }
+
+  function ensureAccountButton() {
+    let btn = document.getElementById('swmAccountBtn');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'swmAccountBtn';
+      btn.type = 'button';
+      btn.className = 'swm-account-btn';
+      btn.onclick = openAdminModal;
+      const hdrRight = document.querySelector('header .header-right');
+      if (hdrRight) hdrRight.appendChild(btn);
+    }
+    if (isAdminUser(currentUser)) {
+      const shortEmail = String(currentUser.email || '').split('@')[0];
+      btn.classList.add('is-admin');
+      btn.title = `Quản trị viên: ${currentUser.email}`;
+      btn.innerHTML = `<span class="swm-acc-av">🌸</span><span class="swm-acc-lbl">${esc(shortEmail)}</span>`;
+    } else if (currentUser) {
+      btn.classList.remove('is-admin');
+      btn.title = `Tài khoản: ${currentUser.email || ''} (chỉ xem)`;
+      btn.innerHTML = `<span class="swm-acc-av">👤</span><span class="swm-acc-lbl">Chỉ xem</span>`;
+    } else {
+      btn.classList.remove('is-admin');
+      btn.title = 'Đăng nhập quản trị để chỉnh sửa dữ liệu';
+      btn.innerHTML = `<span class="swm-acc-av">👤</span><span class="swm-acc-lbl">Đăng nhập</span>`;
+    }
+    return btn;
+  }
+
+  function applyRoleClasses() {
+    const admin = isAdminUser(currentUser);
+    document.body.classList.toggle('swm-admin', admin);
+    document.body.classList.toggle('swm-readonly', !admin);
+    ensureAccountButton();
+  }
+  applyRoleClasses();
 
   let lastSyncState = 'local';
   let lastSyncStatusText = SYNC_LABELS.local;
@@ -275,27 +317,27 @@
     const hyd = getHydration();
     const pendingCnt = getPendingStores().size;
     const pendingDelCnt = Object.keys(getPendingDeletes()).length;
-    const isSignedIn = !!(currentUser && currentUser.emailVerified);
+    const isSignedIn = isAdminUser(currentUser);
 
     dlg.innerHTML = `
       <div class="d-head">
-        <h3 style="margin:0;color:var(--accent,#A52A42)">☁️ Trạng thái đồng bộ & Lưu trữ</h3>
+        <h3 style="margin:0;color:var(--accent,#A52A42)">🌐 Trạng thái Dữ liệu Public & Đồng bộ</h3>
         <button type="button" class="icon" id="ssCloseBtn" aria-label="Đóng">✕</button>
       </div>
       <div class="swm-admin-card" style="margin-top:10px">
         <div><b>Trạng thái hiện tại:</b> ${esc(lastSyncStatusText)}</div>
-        <div><b>Kiến trúc:</b> Local-First (mở & học ngay không cần đăng nhập) · Spark Free Plan</div>
-        <div><b>Xác thực Cloud:</b> ${isSignedIn ? '✅ Đã đăng nhập & duy trì phiên' : (currentUser ? '⚠️ Cần xác minh email để đồng bộ' : '💾 Chưa đăng nhập (đang hoạt động bằng dữ liệu thiết bị)')}</div>
-        ${isSignedIn ? `<div><b>Tài khoản:</b> ${esc(currentUser.email || '')}</div>` : ''}
-        <div><b>Đồng bộ thành công gần nhất:</b> ${hyd.lastSyncAt ? esc(hyd.lastSyncAt.slice(0, 19).replace('T', ' ')) : 'Chưa có'}</div>
-        <div><b>Thay đổi chờ đồng bộ (Pending):</b> ${pendingCnt} kho${pendingDelCnt ? ` · ${pendingDelCnt} mục xóa mềm` : ''}</div>
-        <div><b>Cloud Hydration:</b> ${hyd.hydrated ? '✅ Đã đồng bộ lần đầu' : (isSignedIn ? '⏳ Đang tải từ Firestore...' : '💾 Đang dùng dữ liệu thiết bị')}</div>
+        <div><b>Mô hình dữ liệu:</b> Shared Public Master DB (<code>public/master</code>) · Spark Free Plan</div>
+        <div><b>Quyền truy cập:</b> ${isSignedIn ? '✅ Quản trị viên (Đọc + Ghi dữ liệu chung)' : '👁️ Khách truy cập (Đọc dữ liệu Public, không cần đăng nhập)'}</div>
+        ${isSignedIn ? `<div><b>Tài khoản Admin:</b> ${esc(currentUser.email || '')}</div>` : ''}
+        <div><b>Cập nhật từ Cloud gần nhất:</b> ${hyd.lastSyncAt ? esc(hyd.lastSyncAt.slice(0, 19).replace('T', ' ')) : 'Chưa có'}</div>
+        ${isSignedIn ? `<div><b>Thay đổi chờ đẩy (Pending):</b> ${pendingCnt} kho${pendingDelCnt ? ` · ${pendingDelCnt} mục xóa mềm` : ''}</div>` : ''}
+        <div><b>Dữ liệu Public:</b> ${hyd.hydrated ? '✅ Đã đồng bộ mới nhất' : '⏳ Đang tải từ Firestore...'}</div>
         ${lastSyncError ? `<div style="color:#B22D45"><b>Lỗi gần nhất:</b> ${esc(lastSyncError)}</div>` : ''}
       </div>
       <div class="row" style="justify-content:space-between;margin-top:14px;gap:8px;flex-wrap:wrap">
         ${isSignedIn
           ? '<button type="button" id="ssRetryBtn">🔄 Đồng bộ ngay</button>'
-          : '<button type="button" class="soft" id="ssLoginBtn">🔐 Đăng nhập để đồng bộ Cloud</button>'}
+          : '<button type="button" class="soft" id="ssLoginBtn">🔐 Đăng nhập Quản trị</button>'}
         <button type="button" class="secondary" id="ssCloseBtn2">Đóng</button>
       </div>
     `;
@@ -310,7 +352,7 @@
         lastSyncError = '';
         setPill('syncing');
         await flushPendingStores();
-        if (!unsubscribers.length && currentUser) startIncrementalListeners(currentUser.uid);
+        if (!unsubscribers.length) startPublicListeners();
         dlg.close();
         SWM.toast('Đã kích hoạt đồng bộ lại với Firebase ♡', 'ok');
       };
@@ -424,27 +466,31 @@
             fbDb = m.getFirestore(fbApp);
           }
 
+          // Start Public Read realtime listeners IMMEDIATELY (NO login required!)
+          if (navigator.onLine) setPill('loading');
+          startPublicListeners();
+
           m.onAuthStateChanged(fbAuth, user => {
             if (window.SWM_PERF && !window.SWM_PERF.authRestoreMs) {
               window.SWM_PERF.authRestoreMs = Math.round(performance.now() - window.SWM_PERF.navStart);
             }
             currentUser = user;
-            stopListeners();
-            if (user) {
-              if (!user.emailVerified) {
-                setPill(navigator.onLine ? 'auth_required' : 'offline');
-              } else {
-                const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
-                setPill(navigator.onLine ? (hasPending ? 'syncing' : 'synced') : 'offline');
-                startIncrementalListeners(user.uid);
-                if (isCloudHydrated() && hasPending) flushPendingStores();
+            applyRoleClasses();
+            if (isAdminUser(user)) {
+              const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
+              if (navigator.onLine && hasPending && isCloudHydrated()) {
+                setPill('syncing');
+                flushPendingStores();
+              } else if (navigator.onLine) {
+                setPill(isCloudHydrated() ? 'synced' : 'loading');
               }
             } else {
-              // Signed out: keep 100% of local data intact, never delete cache, never show error!
+              // Guest or unverified user: keep Public listeners running & keep 100% of local data intact!
               lastSyncError = '';
-              setPill(computeSignedOutState());
+              setPill(navigator.onLine ? (isCloudHydrated() ? 'synced' : 'local') : 'offline');
             }
             if (adminDlg && adminDlg.open) renderAdminModal();
+            if (typeof render === 'function') render();
           });
         }
         return true;
@@ -462,25 +508,24 @@
     unsubscribers = [];
   }
 
-  // Pause listeners when tab is hidden to save Spark Plan quota; resume on focus
+  // Pause listeners when tab is hidden to save Spark Plan quota; resume on focus (works for BOTH Guest & Admin!)
   document.addEventListener('visibilitychange', () => {
-    if (!currentUser || !currentUser.emailVerified) return;
+    if (!fbDb || !fbMod) return;
     if (document.hidden) stopListeners();
-    else startIncrementalListeners(currentUser.uid);
+    else startPublicListeners();
   });
 
-  // ===== Spark-Optimized Incremental Listeners (60s overlap >= query prevents same-timestamp & clock-skew drops) =====
-  function startIncrementalListeners(uid) {
+  // ===== Shared Public Master DB Realtime Listeners (Public Read — NO login required!) =====
+  function startPublicListeners(forceFullOverride = false) {
     if (!fbDb || !fbMod || unsubscribers.length) return;
     const m = fbMod;
-    // Periodic 24h full safety reconcile so long-offline devices never miss clock-skewed records
     const lastFull = Number(rawGetItem.call(localStorage, FB_LAST_FULL_KEY) || 0);
-    const forceFull = !lastFull || (Date.now() - lastFull) > FULL_RECONCILE_MS;
+    const forceFull = forceFullOverride || !lastFull || (Date.now() - lastFull) > FULL_RECONCILE_MS;
     const cursors = forceFull ? {} : getCursors();
     if (forceFull) rawSetItem.call(localStorage, FB_LAST_FULL_KEY, String(Date.now()));
 
     UNIQUE_COLLECTIONS.forEach(colName => {
-      const colRef = m.collection(fbDb, 'users', uid, colName);
+      const colRef = m.collection(fbDb, 'public', 'master', colName);
       const since = cursors[colName] || '';
       let safeSince = '';
       if (since) {
@@ -641,7 +686,7 @@
     });
 
     ['profile', 'maps'].forEach(metaId => {
-      const ref = m.doc(fbDb, 'users', uid, 'meta', metaId);
+      const ref = m.doc(fbDb, 'public', 'master', 'meta', metaId);
       const unsub = m.onSnapshot(ref, snap => {
         if (!snap.exists()) return;
         const d = snap.data();
@@ -667,11 +712,10 @@
     });
   }
 
-  // ===== Diff-Based Auto-Save (writes ONLY changed docs, 2.5s debounce to protect Spark write quota) =====
+  // ===== Admin-Only Diff-Based Auto-Save to Shared Public Master DB (public/master/...) =====
   async function pushStoreDiff(storeKey) {
-    if (!currentUser || !currentUser.emailVerified || !fbDb || !fbMod) return;
+    if (!isAdminUser(currentUser) || !fbDb || !fbMod) return;
     const m = fbMod;
-    const uid = currentUser.uid;
     const devId = getDeviceId();
     const nowIso = new Date().toISOString();
 
@@ -684,7 +728,7 @@
       });
       setPill(navigator.onLine ? 'syncing' : 'offline');
       try {
-        await m.setDoc(m.doc(fbDb, 'users', uid, 'meta', metaId), {
+        await m.setDoc(m.doc(fbDb, 'public', 'master', 'meta', metaId), {
           updatedAt: nowIso, deviceId: devId, stores: storesPatch, serverUpdatedAt: m.serverTimestamp()
         }, { merge: true });
         clearStorePending(storeKey);
@@ -760,7 +804,7 @@
         const batch = m.writeBatch(fbDb);
         chunk.forEach(op => {
           const dId = docSafeId(storeKey, op.id);
-          const ref = m.doc(fbDb, 'users', uid, colName, dId);
+          const ref = m.doc(fbDb, 'public', 'master', colName, dId);
           if (op.type === 'delete') {
             const delAt = op.deletedAt || nowIso;
             batch.set(ref, {
@@ -812,7 +856,9 @@
   Storage.prototype.setItem = function (key, value) {
     prevSetItem.call(this, key, value);
     if (this === localStorage && !isApplyingCloud && (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key])) {
-      // ALWAYS mark store pending & capture local tombstones immediately (even when signed out or offline!)
+      // ONLY verified Admin writes are queued to Shared Public Master DB!
+      // Guests remain strictly read-only against Firestore (local UI prefs stay on their own device).
+      if (!isAdminUser(currentUser)) return;
       markStorePending(key);
       if (ARRAY_STORE_COLLECTION[key]) {
         const nextArr = safeParse(value, []);
@@ -829,18 +875,12 @@
               }
             }
           });
-          // If a previously deleted ID is re-added locally, clear its pending delete
           nextIds.forEach(idStr => removePendingDelete(key, idStr));
         }
       }
-      if (currentUser && currentUser.emailVerified) {
-        setPill(navigator.onLine ? 'pending' : 'offline');
-        if (pushTimers[key]) clearTimeout(pushTimers[key]);
-        pushTimers[key] = setTimeout(() => pushStoreDiff(key), 2500);
-      } else {
-        // Signed out: stay Local-First, mark auth_required (NEVER error, NEVER force login modal!)
-        setPill(navigator.onLine ? 'auth_required' : 'offline');
-      }
+      setPill(navigator.onLine ? 'pending' : 'offline');
+      if (pushTimers[key]) clearTimeout(pushTimers[key]);
+      pushTimers[key] = setTimeout(() => pushStoreDiff(key), 2500);
     }
   };
 
@@ -855,90 +895,187 @@
     return { summary, total };
   }
 
-  async function migrateAllLocalToFirestore() {
-    if (!currentUser || !currentUser.emailVerified || !fbDb || !fbMod) {
-      return SWM.toast('Hãy đăng nhập bằng tài khoản đã xác minh trước khi chuyển dữ liệu.', 'err');
+  // ===== Safe, Idempotent Migration: Legacy users/{uid}/... + LocalStorage -> Shared public/master/... =====
+  async function migrateToPublicMaster() {
+    if (!isAdminUser(currentUser) || !fbDb || !fbMod) {
+      return SWM.toast('Chỉ tài khoản Quản trị viên đã xác minh mới có quyền chạy migration.', 'err');
     }
-    const { summary, total } = countLocalRecords();
-    const lines = Object.entries(summary).map(([k, n]) => `• ${k}: ${n} bản ghi`).join('\n');
-    if (!confirm(`Xác nhận chuyển toàn bộ ${total} bản ghi từ thiết bị lên Cloud Firestore (Spark Free Plan)?\n(Dữ liệu cũ trong localStorage & Google Sheets vẫn giữ nguyên.)\n\n${lines}`)) return;
-
-    // Full recoverable pre-migration backup snapshot (protects against any failed migration)
-    try {
-      const fullBackup = {};
-      ALL_ARRAY_KEYS.forEach(k => {
-        const raw = rawGetItem.call(localStorage, k);
-        if (raw != null) fullBackup[k] = raw;
-      });
-      ALL_META_KEYS.forEach(k => {
-        const raw = rawGetItem.call(localStorage, k);
-        if (raw != null) fullBackup[k] = raw;
-      });
-      rawSetItem.call(localStorage, 'swmPreFirebaseBackupV1', JSON.stringify({
-        backedUpAt: new Date().toISOString(),
-        counts: summary,
-        stores: fullBackup
-      }));
-    } catch (_) {}
-
     const m = fbMod;
     const uid = currentUser.uid;
     const devId = getDeviceId();
     const nowIso = new Date().toISOString();
-    let uploaded = 0;
 
-    setPill('syncing', '☁️ Đang chuyển dữ liệu lên Firestore...');
+    setPill('syncing', '🔍 Đang kiểm tra dữ liệu cũ (users/{uid}, localStorage & public/master)...');
+    let legacyTotal = 0, localTotal = 0, existingPublicTotal = 0;
+    const mergedByCol = {}; // colName -> Map(docId -> finalDoc)
+    const conflictsFound = [];
+
     try {
-      for (const storeKey of ALL_ARRAY_KEYS) {
-        const colName = ARRAY_STORE_COLLECTION[storeKey];
-        const arr = safeParse(rawGetItem.call(localStorage, storeKey), []);
-        if (!Array.isArray(arr) || !arr.length) continue;
-        const valid = arr.filter(r => r && r.id);
-        let storeStamped = false;
-        const resolvedList = valid.map(r => {
-          const { createdAt, mutatedLocal } = resolveRecordCreatedAt(storeKey, r, nowIso);
-          if (mutatedLocal) storeStamped = true;
-          return { r, createdAt };
+      // 1. Read existing public/master, legacy users/{uid}, and localStorage across all 14 collections
+      for (const colName of UNIQUE_COLLECTIONS) {
+        const pubMap = new Map();
+        const pubSnap = await m.getDocs(m.collection(fbDb, 'public', 'master', colName));
+        pubSnap.forEach(d => { pubMap.set(d.id, d.data()); existingPublicTotal++; });
+
+        const legMap = new Map();
+        try {
+          const legSnap = await m.getDocs(m.collection(fbDb, 'users', uid, colName));
+          legSnap.forEach(d => { legMap.set(d.id, d.data()); legacyTotal++; });
+        } catch (_) {}
+
+        const merged = new Map(pubMap);
+        const upsertCandidate = (dId, cand, sourceLabel) => {
+          const cur = merged.get(dId);
+          if (!cur) { merged.set(dId, cand); return; }
+          const tCur = Date.parse(cur.updatedAt || cur.createdAt || 0) || 0;
+          const tCand = Date.parse(cand.updatedAt || cand.createdAt || 0) || 0;
+          const sameData = JSON.stringify(cur.data || {}) === JSON.stringify(cand.data || {}) && !!cur.deleted === !!cand.deleted;
+          if (sameData) return; // Idempotent: identical record skipped
+          if (tCand > tCur) {
+            conflictsFound.push({ id: 'mig-' + Date.now() + '-' + dId, storeKey: cand.storeKey, recordId: dId, savedAt: nowIso, backupCopy: cur.data || {}, note: `Kept newer (${sourceLabel})` });
+            merged.set(dId, cand);
+          } else if (tCand === tCur) {
+            // Ambiguous tie: keep existing untouched and log conflict for admin decision
+            conflictsFound.push({ id: 'mig-' + Date.now() + '-' + dId, storeKey: cand.storeKey, recordId: dId, savedAt: nowIso, backupCopy: cand.data || {}, note: `Timestamp tie (${sourceLabel})` });
+          }
+        };
+
+        // Merge legacy users/{uid} docs (including tombstones so deleted items stay deleted!)
+        legMap.forEach((docData, dId) => {
+          if (!docData || !docData.storeKey) return;
+          upsertCandidate(dId, {
+            id: dId,
+            storeKey: docData.storeKey,
+            data: docData.deleted ? {} : (docData.data || {}),
+            createdAt: isValidIso(docData.createdAt) ? docData.createdAt : nowIso,
+            updatedAt: isValidIso(docData.updatedAt) ? docData.updatedAt : nowIso,
+            deviceId: docData.deviceId || devId,
+            deleted: !!docData.deleted,
+            deletedAt: docData.deleted ? (isValidIso(docData.deletedAt) ? docData.deletedAt : nowIso) : null
+          }, 'users/{uid}');
         });
-        if (storeStamped) rawSetItem.call(localStorage, storeKey, JSON.stringify(arr));
-        for (let i = 0; i < resolvedList.length; i += 350) {
-          const slice = resolvedList.slice(i, i + 350);
-          const batch = m.writeBatch(fbDb);
-          slice.forEach(({ r, createdAt }) => {
+
+        // Merge localStorage stores belonging to this collection
+        ALL_ARRAY_KEYS.filter(k => ARRAY_STORE_COLLECTION[k] === colName).forEach(storeKey => {
+          const arr = safeParse(rawGetItem.call(localStorage, storeKey), []);
+          if (!Array.isArray(arr)) return;
+          arr.forEach(r => {
+            if (!r || !r.id) return;
+            localTotal++;
             const dId = docSafeId(storeKey, r.id);
-            const ref = m.doc(fbDb, 'users', uid, colName, dId);
-            batch.set(ref, {
-              id: dId, storeKey, data: r,
+            const { createdAt } = resolveRecordCreatedAt(storeKey, r, nowIso);
+            upsertCandidate(dId, {
+              id: dId,
+              storeKey,
+              data: r,
               createdAt,
-              updatedAt: String(r.updatedAt || nowIso),
-              deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
-            }, { merge: true });
+              updatedAt: isValidIso(r.updatedAt) ? r.updatedAt : nowIso,
+              deviceId: devId,
+              deleted: false,
+              deletedAt: null
+            }, 'localStorage');
+          });
+        });
+
+        // Keep only docs that actually need writing (new or updated compared to pubMap)
+        const toWrite = [];
+        merged.forEach((docData, dId) => {
+          const ex = pubMap.get(dId);
+          const same = ex && JSON.stringify(ex.data || {}) === JSON.stringify(docData.data || {}) && !!ex.deleted === !!docData.deleted && ex.updatedAt === docData.updatedAt;
+          if (!same) toWrite.push(docData);
+        });
+        mergedByCol[colName] = { totalAfter: merged.size, toWrite };
+      }
+
+      const totalToWrite = Object.values(mergedByCol).reduce((s, x) => s + x.toWrite.length, 0);
+      const totalAfterAll = Object.values(mergedByCol).reduce((s, x) => s + x.totalAfter, 0);
+      const confirmMsg =
+        `Xác nhận chuyển dữ liệu sang Shared Public Master DB (public/master)?\n\n` +
+        `• Nguồn cũ users/{uid}: ${legacyTotal} bản ghi\n` +
+        `• Nguồn LocalStorage: ${localTotal} bản ghi\n` +
+        `• Đã có trên public/master: ${existingPublicTotal} bản ghi\n` +
+        `• Số bản ghi cần ghi mới/cập nhật: ${totalToWrite} (Tổng sau migration: ${totalAfterAll})\n` +
+        `• Xung đột được sao lưu an toàn: ${conflictsFound.length}\n\n` +
+        `Cam kết: KHÔNG xóa users/{uid}, KHÔNG xóa LocalStorage, tự sao lưu trước khi ghi.`;
+
+      if (!confirm(confirmMsg)) {
+        setPill(navigator.onLine ? 'synced' : 'offline');
+        return;
+      }
+
+      // 2. Full recoverable pre-migration backup snapshot
+      try {
+        const fullBackup = {};
+        ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
+          const raw = rawGetItem.call(localStorage, k);
+          if (raw != null) fullBackup[k] = raw;
+        });
+        rawSetItem.call(localStorage, 'swmPrePublicMigrationBackupV1', JSON.stringify({
+          backedUpAt: nowIso,
+          counts: { legacyTotal, localTotal, existingPublicTotal, totalToWrite, totalAfterAll },
+          stores: fullBackup
+        }));
+      } catch (_) {}
+
+      // 3. Write merged records idempotently in chunks of 350
+      let written = 0;
+      setPill('syncing', `☁️ Đang chuyển ${totalToWrite} bản ghi sang Public DB...`);
+      for (const colName of UNIQUE_COLLECTIONS) {
+        const list = mergedByCol[colName].toWrite;
+        for (let i = 0; i < list.length; i += 350) {
+          const chunk = list.slice(i, i + 350);
+          const batch = m.writeBatch(fbDb);
+          chunk.forEach(docData => {
+            const ref = m.doc(fbDb, 'public', 'master', colName, docData.id);
+            batch.set(ref, Object.assign({}, docData, { serverUpdatedAt: m.serverTimestamp() }), { merge: true });
           });
           await batch.commit();
-          slice.forEach(({ r, createdAt }) => {
-            lastRecordHash[`${storeKey}:${r.id}`] = JSON.stringify(r);
-            setKnownCreatedAt(storeKey, r.id, createdAt);
-          });
-          uploaded += slice.length;
+          written += chunk.length;
         }
-        setCursor(colName, nowIso);
       }
-      await pushStoreDiff('swmPrefsV1');
-      await pushStoreDiff('swmHabitLogsV1');
 
-      rawSetItem.call(localStorage, FB_MIGRATED_KEY, JSON.stringify({ migratedAt: nowIso, uploaded, expected: total }));
-      setPill('synced', '✅ Đã đồng bộ Firebase');
-      SWM.toast(`Hoàn tất chuyển ${uploaded}/${total} bản ghi lên Cloud Firestore ♡`, 'ok');
-      renderFirebasePanel();
+      // 4. Migrate meta documents ('profile' and 'maps') from legacy users/{uid}/meta + localStorage
+      for (const metaId of ['profile', 'maps']) {
+        const storesMerged = {};
+        try {
+          const legMeta = await m.getDoc(m.doc(fbDb, 'users', uid, 'meta', metaId));
+          if (legMeta.exists() && legMeta.data() && legMeta.data().stores) {
+            Object.assign(storesMerged, legMeta.data().stores);
+          }
+        } catch (_) {}
+        ALL_META_KEYS.filter(k => META_STORE_DOC[k] === metaId).forEach(k => {
+          const raw = rawGetItem.call(localStorage, k);
+          if (raw != null) storesMerged[k] = k === 'spmTheme' ? raw : safeParse(raw, {});
+        });
+        if (Object.keys(storesMerged).length) {
+          await m.setDoc(m.doc(fbDb, 'public', 'master', 'meta', metaId), {
+            updatedAt: nowIso, deviceId: devId, stores: storesMerged, serverUpdatedAt: m.serverTimestamp()
+          }, { merge: true });
+        }
+      }
+
+      if (conflictsFound.length) {
+        const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
+        rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(conflictsFound.concat(prevC).slice(0, 50)));
+      }
+
+      // 5. Verify written count matches expected before marking migrated
+      if (written === totalToWrite) {
+        rawSetItem.call(localStorage, FB_MIGRATED_KEY, JSON.stringify({
+          migratedAt: nowIso, written, totalAfterAll, legacyTotal, localTotal, conflicts: conflictsFound.length
+        }));
+      }
+      setPill('synced');
+      SWM.toast(`Hoàn tất chuyển ${written}/${totalToWrite} bản ghi sang Public Master DB (Tổng: ${totalAfterAll}) ♡`, 'ok');
+      renderAdminModal();
     } catch (err) {
-      setPill('error', '⚠️ Lỗi migration Firestore');
-      SWM.toast('Lỗi chuyển dữ liệu: ' + err.message, 'err');
+      lastSyncError = err && err.message ? err.message : 'Lỗi migration Public DB';
+      setPill('error');
+      SWM.toast('Lỗi migration: ' + lastSyncError, 'err');
     }
   }
 
-  // ===== Hidden Admin Access (5 consecutive taps/clicks on top-left StudywithMinYeol logo) =====
-  // NOTE: 5-tap gesture ONLY hides the UI from normal Settings. Real security is enforced server-side
-  // by Firebase Authentication + Firestore Security Rules (single verified owner).
+  // ===== Visible Header Account / Admin Modal (replaces legacy 5-tap logo trigger) =====
   let adminDlg = null;
 
   function openAdminModal() {
@@ -947,7 +1084,6 @@
       adminDlg.id = 'swmAdminDlg';
       adminDlg.className = 'swm-admin-dlg';
       adminDlg.addEventListener('close', () => {
-        // Clear sensitive modal DOM when closed so nothing remains in public HTML
         adminDlg.innerHTML = '';
       });
       document.body.appendChild(adminDlg);
@@ -955,24 +1091,6 @@
     renderAdminModal();
     if (!adminDlg.open) adminDlg.showModal();
   }
-
-  function setupSecretLogoTrigger() {
-    let taps = 0;
-    let lastTap = 0;
-    document.addEventListener('click', e => {
-      const brand = e.target.closest('header .brand');
-      if (!brand) return;
-      const now = Date.now();
-      if (now - lastTap > 2500) taps = 0;
-      taps++;
-      lastTap = now;
-      if (taps >= 5) {
-        taps = 0;
-        openAdminModal();
-      }
-    });
-  }
-  setupSecretLogoTrigger();
 
   function renderFirebasePanel(errMsg = '') {
     if (adminDlg && adminDlg.open) renderAdminModal(errMsg);
@@ -984,20 +1102,20 @@
     const { total } = countLocalRecords();
     const mig = safeParse(rawGetItem.call(localStorage, FB_MIGRATED_KEY), null);
     const conflicts = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
-    const preBak = safeParse(rawGetItem.call(localStorage, 'swmPreFirebaseBackupV1'), null);
+    const preBak = safeParse(rawGetItem.call(localStorage, 'swmPrePublicMigrationBackupV1') || rawGetItem.call(localStorage, 'swmPreFirebaseBackupV1'), null);
     const isIosStandalone = window.navigator.standalone === true;
+    const isAdm = isAdminUser(currentUser);
 
-    // BEFORE AUTHENTICATION: Never expose Project ID, owner email, or sync details!
     if (!currentUser) {
       adminDlg.innerHTML = `
         <div class="d-head">
-          <h3 style="margin:0;color:var(--accent,#A52A42)">🌸 Xác thực quản trị</h3>
+          <h3 style="margin:0;color:var(--accent,#A52A42)">👤 Đăng nhập Quản trị</h3>
           <button type="button" class="icon" id="admCloseBtn" aria-label="Đóng">✕</button>
         </div>
-        <p class="small" style="margin:6px 0 12px">Đăng nhập tài khoản chủ sở hữu để quản lý đồng bộ đám mây. Phiên đăng nhập được duy trì tự động trên thiết bị này.</p>
+        <p class="small" style="margin:6px 0 12px">Khách truy cập <b>không cần đăng nhập</b> vẫn xem và học toàn bộ dữ liệu PUBLIC. Chỉ tài khoản Quản trị viên mới cần đăng nhập để thêm, sửa hoặc xóa dữ liệu gốc.</p>
         ${errMsg ? `<div class="notice" style="margin-bottom:10px;color:#B22D45">⚠️ ${esc(errMsg)}</div>` : ''}
         ${!cfg ? `
-          <div class="notice" style="margin-bottom:10px">Chưa có cấu hình kết nối đám mây. Dán cấu hình Web App (JSON):</div>
+          <div class="notice" style="margin-bottom:10px">Chưa có cấu hình kết nối Firebase. Dán cấu hình Web App (JSON):</div>
           <textarea id="fbCfgIn" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
           <div class="row" style="justify-content:flex-end;margin-top:10px">
             <button type="button" id="fbSaveCfg">💾 Lưu cấu hình</button>
@@ -1013,26 +1131,27 @@
         `}
       `;
     } else {
-      // AFTER AUTHENTICATION: Show full Admin Firebase Panel
       adminDlg.innerHTML = `
         <div class="d-head">
-          <h3 style="margin:0;color:var(--accent,#A52A42)">🌸 Bảng điều khiển quản trị</h3>
+          <h3 style="margin:0;color:var(--accent,#A52A42)">${isAdm ? '🌸 Tài khoản Quản trị' : '👤 Tài khoản (Chỉ xem)'}</h3>
           <button type="button" class="icon" id="admCloseBtn" aria-label="Đóng">✕</button>
         </div>
         ${errMsg ? `<div class="notice" style="margin-bottom:10px;color:#B22D45">⚠️ ${esc(errMsg)}</div>` : ''}
 
         <div class="swm-admin-card">
-          <div><b>Trạng thái đăng nhập:</b> ${currentUser.emailVerified ? '✅ Đã xác thực (duy trì lâu dài trên thiết bị này)' : '⚠️ Cần xác minh email'}</div>
+          <div><b>Quyền hạn:</b> ${isAdm ? '✅ Quản trị viên (Public Read – Admin Write)' : '👁️ Chỉ xem (Tài khoản này không có quyền ghi database chung)'}</div>
           <div><b>Tài khoản:</b> ${esc(currentUser.email || currentUser.uid)}</div>
-          <div><b>Kết nối Firebase:</b> <code>${esc(cfg ? cfg.projectId : '—')}</code> · Spark Free Plan</div>
+          <div><b>Database chung:</b> <code>public/master</code> · <code>${esc(cfg ? cfg.projectId : '—')}</code> (Spark Free)</div>
           <div><b>Trạng thái đồng bộ:</b> <span id="swmAdmSyncState">${esc(lastSyncStatusText)}</span></div>
-          ${mig ? `<div><b>Migration lần đầu:</b> ✅ ${mig.uploaded}/${mig.expected} bản ghi (${esc((mig.migratedAt || '').slice(0, 19).replace('T', ' '))})</div>` : ''}
+          ${mig ? `<div><b>Migration Public DB:</b> ✅ ${mig.totalAfterAll} bản ghi (${esc((mig.migratedAt || '').slice(0, 19).replace('T', ' '))})</div>` : ''}
         </div>
 
-        <div class="row" style="margin-top:12px">
+        <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
           ${!currentUser.emailVerified
             ? '<button type="button" id="fbVerifyEmailBtn">✉️ Gửi email xác minh</button>'
-            : `${mig ? '<span class="pill">✅ Đã chuyển dữ liệu lần đầu</span>' : `<button type="button" id="fbMigrateBtn">☁️ Chuyển ${total} bản ghi lên Firestore</button>`}<button type="button" class="soft" id="fbFullPullBtn">⬇️ Đồng bộ đầy đủ từ Cloud</button>`}
+            : (isAdm
+                ? `<button type="button" id="fbMigrateBtn">☁️ Chuyển / Đồng bộ sang Public DB (${total} mục local)</button><button type="button" class="soft" id="fbFullPullBtn">⬇️ Tải lại toàn bộ Public DB</button>`
+                : '<button type="button" class="soft" id="fbFullPullBtn">⬇️ Làm mới dữ liệu Public</button>')}
         </div>
 
         <div class="row" style="margin-top:10px">
@@ -1042,27 +1161,20 @@
 
         ${conflicts.length ? `
           <div class="notice" style="margin-top:12px;border-color:#E5A8B3">
-            <b>⚠️ ${conflicts.length} bản ghi xung đột chỉnh sửa đồng thời (PC ↔ iPhone):</b>
+            <b>⚠️ ${conflicts.length} bản ghi xung đột đã được sao lưu an toàn:</b>
             <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
               ${conflicts.slice(0, 5).map(cf => `
                 <div class="row" style="justify-content:space-between;align-items:center;font-size:12px">
                   <span><code>${esc(cf.storeKey)}</code> · ${esc(String(cf.recordId).slice(0, 24))} (${esc((cf.savedAt || '').slice(0, 16).replace('T', ' '))})</span>
-                  <button type="button" class="soft" style="padding:3px 9px;font-size:11px" data-restore-cf="${esc(cf.id)}">♻️ Khôi phục</button>
+                  ${isAdm ? `<button type="button" class="soft" style="padding:3px 9px;font-size:11px" data-restore-cf="${esc(cf.id)}">♻️ Khôi phục</button>` : ''}
                 </div>
               `).join('')}
             </div>
           </div>
         ` : ''}
 
-        <details style="margin-top:12px">
-          <summary class="small" style="cursor:pointer;font-weight:700">⚙️ Cấu hình kết nối nâng cao</summary>
-          <div class="row" style="margin-top:8px">
-            <button type="button" class="secondary" id="fbResetCfg">✎ Xóa cấu hình tùy chỉnh</button>
-          </div>
-        </details>
-
         <div class="row" style="justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--swm-border)">
-          <button type="button" class="danger" id="fbLogoutBtn">🚪 Đăng xuất thiết bị này</button>
+          <button type="button" class="danger" id="fbLogoutBtn">🚪 Đăng xuất</button>
           <button type="button" class="secondary" id="admCloseBtn2">Đóng</button>
         </div>
       `;
@@ -1136,12 +1248,12 @@
     if (fullPullBtn) fullPullBtn.onclick = () => {
       localStorage.removeItem(FB_CURSOR_KEY);
       stopListeners();
-      startIncrementalListeners(currentUser.uid);
-      SWM.toast('Đang đồng bộ đầy đủ dữ liệu từ Cloud Firestore ♡', 'ok');
+      startPublicListeners(true);
+      SWM.toast('Đang tải lại toàn bộ dữ liệu từ Public Master DB ♡', 'ok');
     };
 
     const migBtn = adminDlg.querySelector('#fbMigrateBtn');
-    if (migBtn) migBtn.onclick = migrateAllLocalToFirestore;
+    if (migBtn) migBtn.onclick = migrateToPublicMaster;
 
     const expBtn = adminDlg.querySelector('#admExportJson');
     if (expBtn) expBtn.onclick = () => {
@@ -1207,11 +1319,14 @@
     initFirebase,
     openAdminModal,
     openSyncStatusModal,
-    migrateAllLocalToFirestore,
+    refreshPublicData: () => { stopListeners(); startPublicListeners(true); },
+    migrateToPublicMaster,
+    migrateAllLocalToFirestore: migrateToPublicMaster,
     countLocalRecords,
     getHydration,
     getUser: () => currentUser,
-    getSyncState: () => ({ state: lastSyncState, pendingStores: [...getPendingStores()], pendingDeletes: getPendingDeletes(), lastError: lastSyncError }),
+    isAdmin: () => isAdminUser(currentUser),
+    getSyncState: () => ({ state: lastSyncState, isAdmin: isAdminUser(currentUser), pendingStores: [...getPendingStores()], pendingDeletes: getPendingDeletes(), lastError: lastSyncError }),
     resolveRecordCreatedAt
   };
 })();

@@ -228,6 +228,10 @@
   }
 
   function openQuickAddModal(defaultType = 'ideas', editNote = null) {
+    if (document.body.classList.contains('swm-readonly')) {
+      SWM.toast('👁️ Chế độ chỉ xem (Public) — chỉ Quản trị viên mới có quyền thêm hoặc sửa dữ liệu.', 'err');
+      return;
+    }
     let curType = editNote ? editNote.type : defaultType;
     if (curType === 'dictation') {
       if (window.SWMDictation) SWMDictation.openNew();

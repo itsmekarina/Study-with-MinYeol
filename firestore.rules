@@ -1,10 +1,19 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model — StudywithMinYeol
+// Assumed Data Model — StudywithMinYeol (sm-v34)
 // ===============================================================
 //
-// 1. Subcollections: users/{userId}/{collection}/{docId}
+// This security rules file supports two data scopes:
+//   A. Shared Public Master Database (Public Read – Admin Write):
+//      - public/master/{collection}/{docId}
+//      - public/master/meta/{metaId}
+//   B. Legacy User-Scoped Personal Database (Owner Read/Write — preserved
+//      for safe idempotent migration to public/master):
+//      - users/{userId}/{collection}/{docId}
+//      - users/{userId}/meta/{metaId}
+//
+// 1. Learning Record Subcollections: {scope}/{collection}/{docId}
 //    Allowed collections (14):
 //      items, notes, blogs, planner, dictation, ielts, journal, languages, legacy,
 //      structures, confusing, readings, reading_vocab, reading_practice
@@ -20,7 +29,7 @@ rules_version = '2';
 //      - deletedAt: string | null (required; null when deleted == false, string 1..64 when deleted == true)
 //      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
 //
-// 2. Meta Documents: users/{userId}/meta/{metaId}
+// 2. Meta Documents: {scope}/meta/{metaId}
 //    Allowed Document IDs: 'profile', 'maps'
 //    Fields:
 //      - updatedAt: string (required, ISO timestamp, length 1..64)
@@ -42,7 +51,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Strict single-owner access for a personal Firebase Spark Plan app:
+    // Strict single-admin access for writing to the Shared Public Master Database:
+    // requires an authenticated, email-verified user who either has the custom
+    // `admin: true` claim or matches the owner's verified email address.
+    // Optional hardening: once you have your Firebase Auth UID, you can tighten
+    // this further by adding `&& request.auth.uid == '<ADMIN_UID>'`.
+    function isAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true &&
+             (('admin' in request.auth.token && request.auth.token.admin == true) ||
+              request.auth.token.email == 'maithuatwork@gmail.com');
+    }
+
+    // Strict single-owner access for legacy personal Firebase Spark Plan data:
     // requires an authenticated, email-verified user matching both the
     // userId path segment and the owner's personal email address.
     function isOwner(userId) {
@@ -51,6 +72,31 @@ service cloud.firestore {
              // Replace 'maithuatwork@gmail.com' below if you ever change your personal email.
              request.auth.token.email == 'maithuatwork@gmail.com' &&
              request.auth.token.email_verified == true;
+    }
+
+    // Shared allowlist of the 14 learning record collections
+    function isAllowedRecordCollectionName(collectionName) {
+      return collectionName in [
+        'items',
+        'notes',
+        'blogs',
+        'planner',
+        'dictation',
+        'ielts',
+        'journal',
+        'languages',
+        'legacy',
+        'structures',
+        'confusing',
+        'readings',
+        'reading_vocab',
+        'reading_practice'
+      ];
+    }
+
+    // Shared allowlist of meta document IDs
+    function isAllowedMetaDocId(metaId) {
+      return metaId in ['profile', 'maps'];
     }
 
     // Validate that the document contains all required fields
@@ -151,7 +197,57 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // User-Scoped Collections
+    // Shared Public Master Database (Public Read – Admin Write)
+    // ===============================================================
+
+    match /public/master {
+
+      // 1. Learning Record Subcollections (14 allowed collections)
+      match /{collectionName}/{docId} {
+        function isAllowedRecordCollection() {
+          return isAllowedRecordCollectionName(collectionName);
+        }
+
+        allow read: if isAllowedRecordCollection();
+
+        allow create: if isAllowedRecordCollection() &&
+                         isAdmin() &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isAllowedRecordCollection() &&
+                         isAdmin() &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        allow delete: if isAllowedRecordCollection() && isAdmin();
+      }
+
+      // 2. Meta Documents ('profile' and 'maps')
+      match /meta/{metaId} {
+        function isAllowedMetaDoc() {
+          return isAllowedMetaDocId(metaId);
+        }
+
+        allow read: if isAllowedMetaDoc();
+
+        allow create: if isAllowedMetaDoc() &&
+                         isAdmin() &&
+                         isValidMeta(request.resource.data) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isAllowedMetaDoc() &&
+                         isAdmin() &&
+                         isValidMeta(request.resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        allow delete: if isAllowedMetaDoc() && isAdmin();
+      }
+    }
+
+    // ===============================================================
+    // Legacy User-Scoped Collections (Preserved for Safe Migration)
     // ===============================================================
 
     match /users/{userId} {
@@ -159,22 +255,7 @@ service cloud.firestore {
       // 1. Learning Record Subcollections
       match /{collectionName}/{docId} {
         function isAllowedRecordCollection() {
-          return collectionName in [
-            'items',
-            'notes',
-            'blogs',
-            'planner',
-            'dictation',
-            'ielts',
-            'journal',
-            'languages',
-            'legacy',
-            'structures',
-            'confusing',
-            'readings',
-            'reading_vocab',
-            'reading_practice'
-          ];
+          return isAllowedRecordCollectionName(collectionName);
         }
 
         allow read: if isAllowedRecordCollection() && isOwner(userId);
@@ -196,7 +277,7 @@ service cloud.firestore {
       // 2. Meta Documents ('profile' and 'maps')
       match /meta/{metaId} {
         function isAllowedMetaDoc() {
-          return metaId in ['profile', 'maps'];
+          return isAllowedMetaDocId(metaId);
         }
 
         allow read: if isAllowedMetaDoc() && isOwner(userId);

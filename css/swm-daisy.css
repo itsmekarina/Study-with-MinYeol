@@ -1370,3 +1370,60 @@ header .brand{user-select:none;-webkit-user-select:none;cursor:pointer}
   .swm-vocab-spk{min-width:34px;min-height:34px;width:34px;height:34px;font-size:15px}
   .swm-vocab-ex-spk{min-width:28px;min-height:28px;width:28px;height:28px;font-size:13px}
 }
+
+/* ===== v34: Visible Header Account Button & Public Read-Only Mode ===== */
+.swm-account-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;border:1.5px solid var(--swm-border);background:#fff;color:var(--swm-ink);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,transform .12s}
+.swm-account-btn:hover{border-color:var(--accent,#A52A42);background:var(--accent-soft,#FCEBED)}
+.swm-account-btn.is-admin{background:var(--accent-soft,#FCEBED);color:var(--accent,#A52A42);border-color:rgba(165,42,66,.35)}
+.swm-acc-av{font-size:13px;line-height:1}
+header .brand{user-select:none;transition:opacity .15s}
+header .brand:hover{opacity:.86}
+
+/* Hide admin-only write/edit/delete controls for unauthenticated Public Read-Only visitors */
+body.swm-readonly [data-edit],
+body.swm-readonly [data-done],
+body.swm-readonly [data-hb-new],
+body.swm-readonly [data-hb-edit],
+body.swm-readonly [data-goal-new],
+body.swm-readonly [data-goal-inc],
+body.swm-readonly [data-goal-done],
+body.swm-readonly [data-goal-del],
+body.swm-readonly [data-vflag],
+body.swm-readonly [data-ev],
+body.swm-readonly [data-view="quick"],
+body.swm-readonly [data-view="inbox"],
+body.swm-readonly #quickAddNoteBtn,
+body.swm-readonly #eSave,
+body.swm-readonly #eDel,
+body.swm-readonly #saveBtn,
+body.swm-readonly #ssAdd,
+body.swm-readonly #swmCsvIn,
+body.swm-readonly label:has(#swmCsvIn),
+body.swm-readonly #swmAddStructBtn,
+body.swm-readonly #swmAddConfBtn,
+body.swm-readonly #blNewBtn,
+body.swm-readonly #blSaveBtn,
+body.swm-readonly #blDelBtn,
+body.swm-readonly #rdNewBtn,
+body.swm-readonly #lstNewBtn,
+body.swm-readonly #trAddBtn,
+body.swm-readonly #qbAddBtn,
+body.swm-readonly #nbNewBtn,
+body.swm-readonly #dictNewBtn,
+body.swm-readonly #jnNewBtn,
+body.swm-readonly #lgAddBtn,
+body.swm-readonly #zhAddBtn {
+  display:none!important;
+}
+body.swm-readonly #mQuickSaveBtn{opacity:.55}
+
+@media(max-width:767px){
+  header .header-right{gap:4px!important}
+  .swm-account-btn{padding:4px 7px!important;font-size:11px!important;gap:3px!important}
+  .swm-sync-pill{max-width:112px!important;padding:4px 7px!important}
+}
+@media(max-width:400px){
+  header .brand h1{font-size:14.5px!important}
+  .swm-sync-pill{max-width:96px!important;font-size:10.5px!important}
+  .swm-account-btn{padding:4px 6px!important;font-size:10.5px!important}
+}

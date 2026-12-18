@@ -65,6 +65,30 @@
   // Update Header Brand to official StudywithMinYeol identity
   const header = document.querySelector('header');
   if (header) {
+    const brandEl = header.querySelector('.brand');
+    if (brandEl) {
+      brandEl.style.cursor = 'pointer';
+      brandEl.setAttribute('role', 'button');
+      brandEl.setAttribute('tabindex', '0');
+      brandEl.title = 'Về trang chủ StudywithMinYeol';
+      const goHome = () => {
+        if (typeof view !== 'undefined' && view !== 'home') {
+          setView('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          if (window.SWMFirebase && SWMFirebase.refreshPublicData && navigator.onLine) {
+            SWMFirebase.refreshPublicData();
+          }
+          if (typeof render === 'function') render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          SWM.toast('🌸 Đã làm mới trang chủ', 'ok');
+        }
+      };
+      brandEl.addEventListener('click', goHome);
+      brandEl.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHome(); }
+      });
+    }
     const brandIcon = header.querySelector('.brand .icon');
     if (brandIcon) brandIcon.innerHTML = `<img src="./icon.svg" alt="StudywithMinYeol" width="28" height="28">`;
     const h1 = header.querySelector('.brand h1');
@@ -254,6 +278,10 @@
   document.getElementById('mMoreBtn').onclick = () => moreSheet.classList.remove('hidden');
   document.getElementById('mQuickSaveBtn').onclick = () => {
     closeMore();
+    if (document.body.classList.contains('swm-readonly')) {
+      SWM.toast('👁️ Chế độ chỉ xem (Public) — chỉ Quản trị viên mới có quyền thêm hoặc sửa dữ liệu.', 'err');
+      return;
+    }
     if (window.SWMNotebook) SWMNotebook.openQuickAdd('vocabulary');
     else setView('quick');
   };

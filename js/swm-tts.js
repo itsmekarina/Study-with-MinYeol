@@ -63,12 +63,29 @@
   let cachedVoices = [];
   let activeQueueId = 0;
   let activePauseTimer = null;
+  let resumeWatchdog = null;
   let currentUtterance = null; // Strong ref prevents iOS/Android GC mid-utterance!
   let activeBtnEl = null;
   let isCurrentlyPlaying = false;
   let isCurrentlyPaused = false;
   let lastTapAt = 0;
   let lastTapText = '';
+
+  function clearWatchdog() {
+    if (resumeWatchdog) { clearInterval(resumeWatchdog); resumeWatchdog = null; }
+  }
+  function startWatchdog() {
+    clearWatchdog();
+    // Prevents Chrome/iOS Safari silent pause stall on longer utterances
+    resumeWatchdog = setInterval(() => {
+      if (!isCurrentlyPlaying || isCurrentlyPaused) return;
+      try {
+        if (window.speechSynthesis && window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      } catch (_) {}
+    }, 5000);
+  }
 
   function isSupported() {
     return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -251,6 +268,26 @@
     return 'sentence';
   }
 
+  function splitLongChunk(text, maxLen = 190) {
+    const t = String(text || '').trim();
+    if (t.length <= maxLen) return t ? [t] : [];
+    const out = [];
+    let rest = t;
+    while (rest.length > maxLen) {
+      let cut = -1;
+      const slice = rest.slice(0, maxLen);
+      for (const sep of ['; ', ', ', ' — ', ' - ', ': ', ' ']) {
+        const i = slice.lastIndexOf(sep);
+        if (i >= Math.floor(maxLen * 0.45)) { cut = i + sep.length; break; }
+      }
+      if (cut < 0) cut = maxLen;
+      out.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) out.push(rest);
+    return out;
+  }
+
   function splitIntoSentences(text) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return [];
@@ -265,7 +302,9 @@
         merged.push(t);
       }
     }
-    return merged;
+    const chunked = [];
+    merged.forEach(s => splitLongChunk(s, 190).forEach(c => chunked.push(c)));
+    return chunked;
   }
 
   function setActiveIndicator(btn) {
@@ -291,6 +330,7 @@
   function stop() {
     activeQueueId++;
     if (activePauseTimer) { clearTimeout(activePauseTimer); activePauseTimer = null; }
+    clearWatchdog();
     currentUtterance = null;
     isCurrentlyPlaying = false;
     isCurrentlyPaused = false;
@@ -387,6 +427,7 @@
         if (qId !== activeQueueId) return;
         idx++;
         if (idx >= sentences.length) {
+          clearWatchdog();
           isCurrentlyPlaying = false;
           isCurrentlyPaused = false;
           currentUtterance = null;
@@ -398,21 +439,31 @@
       };
       u.onerror = ev => {
         if (qId !== activeQueueId) return;
+        const errCode = (ev && ev.error) ? String(ev.error) : '';
+        if (errCode === 'canceled' || errCode === 'interrupted') return;
         // If specific voice failed on mobile (e.g. unavailable remote voice), retry ONCE with OS default voice!
-        if (!fallbackDefaultVoice && voice && ev && ev.error !== 'canceled' && ev.error !== 'interrupted') {
+        if (!fallbackDefaultVoice && voice) {
           playNext(true);
           return;
         }
-        if (ev && (ev.error === 'not-allowed' || ev.error === 'audio-busy')) {
-          if (window.SWM && SWM.toast) SWM.toast('Trình duyệt chặn phát âm tự động — hãy chạm trực tiếp vào nút 🔊 để nghe.', 'err');
+        clearWatchdog();
+        isCurrentlyPlaying = false;
+        isCurrentlyPaused = false;
+        currentUtterance = null;
+        clearActiveIndicator();
+        if (window.SWM && SWM.toast) {
+          const msg = (errCode === 'not-allowed' || errCode === 'audio-busy')
+            ? 'Trình duyệt chặn phát âm — hãy chạm trực tiếp vào nút 🔊 để nghe.'
+            : `Thiết bị chưa thể phát âm (${errCode || 'lỗi giọng đọc'}). Hãy kiểm tra âm lượng hoặc cài giọng tiếng Anh trong Cài đặt thiết bị.`;
+          SWM.toast(msg, 'err');
         }
-        idx++;
-        playNext(fallbackDefaultVoice);
       };
       try {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        startWatchdog();
         window.speechSynthesis.speak(u);
       } catch (err) {
+        clearWatchdog();
         isCurrentlyPlaying = false;
         clearActiveIndicator();
         if (window.SWM && SWM.toast) SWM.toast('Không thể phát âm: ' + err.message, 'err');
