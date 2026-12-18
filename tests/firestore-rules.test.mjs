@@ -310,7 +310,7 @@ describe('2. Production SWMSyncCore Chunked Transactions (10 ops/tx) — Bulk, C
     });
   }
 
-  it('2.2 Concurrent edits by User A & User B on same document preserve data & record conflict', async () => {
+  it('2.2 Concurrent edits by User A & User B NEVER overwrite newer Cloud doc and archive losing edit in conflicts', async () => {
     const dbA = ctxUserA();
     const dbB = ctxUserB();
     await assertSucceeds(setDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__cc1'), makeRecord('englishPocketV3', 'cc1', USER_A)));
@@ -324,9 +324,13 @@ describe('2. Production SWMSyncCore Chunked Transactions (10 ops/tx) — Bulk, C
     ]);
 
     const finalSnap = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__cc1'));
-    assert.equal(finalSnap.data().version, 3);
+    // First committer wins at version=2; second committer retries, detects version>baseVer, does NOT overwrite Cloud, and archives its own edit!
+    assert.equal(finalSnap.data().version, 2);
     assert.equal(finalSnap.data().createdBy, USER_A);
     assert.equal(stateA.conflicts.length + stateB.conflicts.length, 1);
+    const cf = stateA.conflicts[0] || stateB.conflicts[0];
+    assert.ok(cf.backupCopy && cf.cloudCopy);
+    assert.notEqual(cf.backupCopy.phrase, finalSnap.data().data.phrase);
   });
 
   it('2.3 Partial chunk failure (Rules rejection & network drop): Chunk 1 stays committed, conflicts preserved, retry skips Chunk 1', async () => {
@@ -344,11 +348,13 @@ describe('2. Production SWMSyncCore Chunked Transactions (10 ops/tx) — Bulk, C
 
     await assert.rejects(() => makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', ops, state));
 
+    // Chunk 1 (10 ops) handled: pf0 preserved User B's newer v2 & archived conflict, pf1..pf9 committed at v1!
     assert.equal(state.synced.size, 10);
     assert.equal(state.conflicts.length, 1);
     assert.equal(state.conflicts[0].recordId, 'pf0');
     const snap0BeforeRetry = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf0'));
-    assert.equal(snap0BeforeRetry.data().version, 3);
+    assert.equal(snap0BeforeRetry.data().version, 2);
+    assert.equal(snap0BeforeRetry.data().data.phrase, 'B-edit');
 
     ops[12].forceInvalidPayload = null;
     const remaining = ops.filter(o => !state.synced.has(o.id));
@@ -359,9 +365,28 @@ describe('2. Production SWMSyncCore Chunked Transactions (10 ops/tx) — Bulk, C
     await makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', remaining, state);
     assert.equal(state.synced.size, 16);
     const snap0AfterRetry = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf0'));
-    assert.equal(snap0AfterRetry.data().version, 3);
+    assert.equal(snap0AfterRetry.data().version, 2);
+    assert.equal(snap0AfterRetry.data().data.phrase, 'B-edit');
     const snap15 = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf15'));
     assert.equal(snap15.data().version, 1);
+  });
+
+  it('2.4 Stale offline client retry NEVER overwrites newer Cloud version', async () => {
+    const dbA = ctxUserA();
+    const dbB = ctxUserB();
+    await assertSucceeds(setDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__st1'), makeRecord('englishPocketV3', 'st1', USER_A)));
+    await assertSucceeds(setDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__st1'), makeRecord('englishPocketV3', 'st1', USER_A, {
+      version: 2, updatedAt: '2026-12-18T12:00:00.000Z', data: { id: 'st1', phrase: 'newer-cloud-A' }
+    })));
+    // User B comes back online with stale baseVer=1 trying to write older edit
+    const stateB = { synced: new Set(), versions: { st1: 1 }, conflicts: [] };
+    await makeChunkRunner(dbB, USER_B, 'items', 'englishPocketV3', [{ id: 'st1', data: { id: 'st1', phrase: 'stale-offline-B', updatedAt: '2026-12-17T08:00:00.000Z' } }], stateB);
+
+    const cloudSnap = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__st1'));
+    assert.equal(cloudSnap.data().version, 2);
+    assert.equal(cloudSnap.data().data.phrase, 'newer-cloud-A'); // NEVER overwritten!
+    assert.equal(stateB.conflicts.length, 1);
+    assert.equal(stateB.conflicts[0].backupCopy.phrase, 'stale-offline-B');
   });
 });
 

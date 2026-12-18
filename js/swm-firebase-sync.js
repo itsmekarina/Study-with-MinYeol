@@ -876,7 +876,16 @@
             rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(committedMeta.chunkConflicts.concat(prevC).slice(0, 50)));
           }
           const sh = getSyncedHashes();
-          for (const { op, finalVer, finalCreatedBy, finalCreatedAt } of (committedMeta.stepMeta || [])) {
+          for (const { op, status, finalVer, finalCreatedBy, finalCreatedAt, cloudDoc } of (committedMeta.stepMeta || [])) {
+            if (status === 'conflict_skipped' && cloudDoc) {
+              // Keep newer Cloud doc authoritative; user's conflicting local edit is archived in swmConflictsV1!
+              const cloudJson = JSON.stringify(cloudDoc.data || {});
+              lastRecordHash[op.hKey] = cloudJson;
+              sh[op.hKey] = fastHash(cloudJson);
+              removePendingDelete(storeKey, op.id);
+              setRecordMeta(op.hKey, { v: finalVer, createdBy: finalCreatedBy });
+              continue;
+            }
             if (op.type === 'delete') {
               delete lastRecordHash[op.hKey];
               delete sh[op.hKey];

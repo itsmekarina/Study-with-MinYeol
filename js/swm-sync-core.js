@@ -70,16 +70,31 @@
               const finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
               const finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
 
-              if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
+              // STRICT NO-OVERWRITE CONCURRENCY GUARD:
+              // If another contributor already advanced the server version since our base version,
+              // NEVER overwrite their newer Cloud document! Preserve Cloud intact and archive
+              // our local edit into chunkConflicts for explicit user resolution.
+              if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid) {
                 chunkConflicts.push({
                   id: 'cf-' + Date.now() + '-' + op.id,
                   storeKey,
                   recordId: op.id,
                   savedAt: nowIso,
                   updatedBy: ex.updatedBy,
-                  note: 'Concurrent edit detected during atomic transaction',
-                  backupCopy: ex.data
+                  cloudVersion: ex.version,
+                  note: 'Cloud was updated by another contributor — preserved newer Cloud doc and archived your local edit',
+                  backupCopy: op.type === 'delete' ? { _attemptedDelete: true, id: op.id } : op.data,
+                  cloudCopy: ex.data || {}
                 });
+                stepMeta.push({
+                  op,
+                  status: 'conflict_skipped',
+                  finalVer: ex.version,
+                  finalCreatedBy: finalCreatedBy,
+                  finalCreatedAt: finalCreatedAt,
+                  cloudDoc: ex
+                });
+                continue;
               }
 
               if (op.forceInvalidPayload) {
@@ -116,7 +131,7 @@
                   serverUpdatedAt: fsMod.serverTimestamp()
                 }, { merge: true });
               }
-              stepMeta.push({ op, finalVer, finalCreatedBy, finalCreatedAt });
+              stepMeta.push({ op, status: 'committed', finalVer, finalCreatedBy, finalCreatedAt });
             }
             committed = { stepMeta, chunkConflicts };
           });
