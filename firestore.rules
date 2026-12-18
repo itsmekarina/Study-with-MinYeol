@@ -5,7 +5,7 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file supports two data scopes:
-//   A. Shared Public Master Database (Public Read – Admin Write):
+//   A. Shared Public Master Database (Public Read – Any Authenticated User Write):
 //      - public/master/{collection}/{docId}
 //      - public/master/meta/{metaId}
 //   B. Legacy User-Scoped Personal Database (Owner Read/Write — preserved
@@ -28,6 +28,9 @@ rules_version = '2';
 //      - deleted: bool (required) - tombstone flag
 //      - deletedAt: string | null (required; null when deleted == false, string 1..64 when deleted == true)
 //      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
+//      - createdBy: string (optional, immutable once set, must equal request.auth.uid, length 1..128)
+//      - updatedBy: string (optional, must equal request.auth.uid, length 1..128)
+//      - version: int (optional, >= 1, monotonic non-decreasing on update)
 //
 // 2. Meta Documents: {scope}/meta/{metaId}
 //    Allowed Document IDs: 'profile', 'maps'
@@ -51,9 +54,9 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Strict single-admin access for the Shared Public Master Database.
-    // Only the owner's exact Firebase Auth UID and verified email may write.
-    // Custom admin claims on other accounts do not grant access.
+    // Strict admin check reserved ONLY for system/meta-delete protection
+    // (NOT used for CRUD on public/master learning records):
+    // requires the exact owner UID, verified email, and authenticated session.
     function isAdmin() {
       return isAuthenticated() &&
              request.auth.uid == 'yrYMGSkXXVV4svPgCTxf1d5qWg33' &&
@@ -140,7 +143,10 @@ service cloud.firestore {
                'deviceId',
                'deleted',
                'deletedAt',
-               'serverUpdatedAt'
+               'serverUpdatedAt',
+               'createdBy',
+               'updatedBy',
+               'version'
              ]) &&
              hasRequiredFields(data, [
                'id',
@@ -164,7 +170,40 @@ service cloud.firestore {
              (
                (data.deleted == false && data.deletedAt == null) ||
                (data.deleted == true && isBoundedString(data.deletedAt, 1, 64))
-             );
+             ) &&
+             (!('createdBy' in data) || isBoundedString(data.createdBy, 1, 128)) &&
+             (!('updatedBy' in data) || isBoundedString(data.updatedBy, 1, 128)) &&
+             (!('version' in data) || (data.version is int && data.version >= 1));
+    }
+
+    // Validate optional contributor attribution & version on create
+    function isValidContributorCreate(data) {
+      return (!('createdBy' in data) ||
+              (isBoundedString(data.createdBy, 1, 128) && data.createdBy == request.auth.uid)) &&
+             (!('updatedBy' in data) ||
+              (isBoundedString(data.updatedBy, 1, 128) && data.updatedBy == request.auth.uid)) &&
+             (!('version' in data) ||
+              (data.version is int && data.version >= 1));
+    }
+
+    // Validate optional contributor attribution & monotonic version on update
+    function isValidContributorUpdate(newData, existingData) {
+      return (!('updatedBy' in newData) ||
+              (isBoundedString(newData.updatedBy, 1, 128) && newData.updatedBy == request.auth.uid)) &&
+             (
+               ('createdBy' in existingData &&
+                'createdBy' in newData &&
+                newData.createdBy == existingData.createdBy) ||
+               (!('createdBy' in existingData) &&
+                (!('createdBy' in newData) ||
+                 (isBoundedString(newData.createdBy, 1, 128) && newData.createdBy == request.auth.uid)))
+             ) &&
+             (!('version' in newData) ||
+              (newData.version is int &&
+               newData.version >= 1 &&
+               (!('version' in existingData) ||
+                !(existingData.version is int) ||
+                newData.version >= existingData.version)));
     }
 
     function isImmutableRecordFieldsPreserved(newData, existingData) {
@@ -195,52 +234,47 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Shared Public Master Database (Public Read – Admin Write)
+    // Shared Public Master Database
+    // (Everyone Can Contribute: Public Read – Any Authenticated User Write)
     // ===============================================================
 
     match /public/master {
 
       // 1. Learning Record Subcollections (14 allowed collections)
       match /{collectionName}/{docId} {
-        function isAllowedRecordCollection() {
-          return isAllowedRecordCollectionName(collectionName);
-        }
+        allow read: if isAllowedRecordCollectionName(collectionName);
 
-        allow read: if isAllowedRecordCollection();
-
-        allow create: if isAllowedRecordCollection() &&
-                         isAdmin() &&
+        allow create: if isAllowedRecordCollectionName(collectionName) &&
+                         isAuthenticated() &&
                          isValidRecord(request.resource.data, docId) &&
+                         isValidContributorCreate(request.resource.data) &&
                          isValidServerTimestampCreate(request.resource.data);
 
-        allow update: if isAllowedRecordCollection() &&
-                         isAdmin() &&
+        allow update: if isAllowedRecordCollectionName(collectionName) &&
+                         isAuthenticated() &&
                          isValidRecord(request.resource.data, docId) &&
                          isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
+                         isValidContributorUpdate(request.resource.data, resource.data) &&
                          isValidServerTimestampUpdate(request.resource.data, resource.data);
 
-        allow delete: if isAllowedRecordCollection() && isAdmin();
+        allow delete: if isAllowedRecordCollectionName(collectionName) && isAuthenticated();
       }
 
       // 2. Meta Documents ('profile' and 'maps')
       match /meta/{metaId} {
-        function isAllowedMetaDoc() {
-          return isAllowedMetaDocId(metaId);
-        }
+        allow read: if isAllowedMetaDocId(metaId);
 
-        allow read: if isAllowedMetaDoc();
-
-        allow create: if isAllowedMetaDoc() &&
-                         isAdmin() &&
+        allow create: if isAllowedMetaDocId(metaId) &&
+                         isAuthenticated() &&
                          isValidMeta(request.resource.data) &&
                          isValidServerTimestampCreate(request.resource.data);
 
-        allow update: if isAllowedMetaDoc() &&
-                         isAdmin() &&
+        allow update: if isAllowedMetaDocId(metaId) &&
+                         isAuthenticated() &&
                          isValidMeta(request.resource.data) &&
                          isValidServerTimestampUpdate(request.resource.data, resource.data);
 
-        allow delete: if isAllowedMetaDoc() && isAdmin();
+        allow delete: if isAllowedMetaDocId(metaId) && isAdmin();
       }
     }
 

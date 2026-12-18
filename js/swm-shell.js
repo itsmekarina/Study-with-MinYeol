@@ -278,8 +278,8 @@
   document.getElementById('mMoreBtn').onclick = () => moreSheet.classList.remove('hidden');
   document.getElementById('mQuickSaveBtn').onclick = () => {
     closeMore();
-    if (document.body.classList.contains('swm-readonly')) {
-      SWM.toast('👁️ Chế độ chỉ xem (Public) — chỉ Quản trị viên mới có quyền thêm hoặc sửa dữ liệu.', 'err');
+    if (window.SWMFirebase && SWMFirebase.canContribute && !SWMFirebase.canContribute()) {
+      SWMFirebase.requireLoginForContribute();
       return;
     }
     if (window.SWMNotebook) SWMNotebook.openQuickAdd('vocabulary');

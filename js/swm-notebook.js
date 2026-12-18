@@ -228,8 +228,8 @@
   }
 
   function openQuickAddModal(defaultType = 'ideas', editNote = null) {
-    if (document.body.classList.contains('swm-readonly')) {
-      SWM.toast('👁️ Chế độ chỉ xem (Public) — chỉ Quản trị viên mới có quyền thêm hoặc sửa dữ liệu.', 'err');
+    if (window.SWMFirebase && SWMFirebase.canContribute && !SWMFirebase.canContribute()) {
+      SWMFirebase.requireLoginForContribute();
       return;
     }
     let curType = editNote ? editNote.type : defaultType;
