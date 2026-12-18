@@ -67,7 +67,6 @@
     swmConfusingV1:   'confusing',
     swmReadingsV1:    'readings',
     swmReadingVocabV1:'reading_vocab',
-    swmReadingPracticeV1: 'reading_practice',
     swmHabitsV1:      'planner',
     swmGoalsV1:       'planner',
     swmSessionsV1:    'planner',
@@ -89,6 +88,18 @@
     spmLNotes:        'legacy'
   };
 
+  // Strictly User-Scoped Private Stores -> users/{authenticatedUid}/{collection}/{docId}
+  // NEVER synced to public/master!
+  const PRIVATE_ARRAY_STORE_COLLECTION = {
+    swmReadingAnnotationsV1: 'reading_vocab',
+    swmReadingPracticeV1:    'reading_practice'
+  };
+
+  // Strictly User-Scoped Private Preferences -> users/{authenticatedUid}/preferences/{prefId}
+  const PRIVATE_PREFS_DOC = {
+    swmReadingViewPrefsV1: 'reading_view'
+  };
+
   const META_STORE_DOC = {
     swmPrefsV1:     'profile',
     spmTheme:       'profile',
@@ -102,12 +113,29 @@
   const ALL_META_KEYS = Object.keys(META_STORE_DOC);
   const UNIQUE_COLLECTIONS = [...new Set(Object.values(ARRAY_STORE_COLLECTION))];
 
+  const ALL_PRIVATE_ARRAY_KEYS = Object.keys(PRIVATE_ARRAY_STORE_COLLECTION);
+  const ALL_PRIVATE_PREFS_KEYS = Object.keys(PRIVATE_PREFS_DOC);
+  const ALL_PRIVATE_KEYS = ALL_PRIVATE_ARRAY_KEYS.concat(ALL_PRIVATE_PREFS_KEYS);
+  const UNIQUE_PRIVATE_COLLECTIONS = [...new Set(Object.values(PRIVATE_ARRAY_STORE_COLLECTION))];
+  const ALL_BACKUP_KEYS = ALL_ARRAY_KEYS.concat(ALL_META_KEYS, ALL_PRIVATE_KEYS);
+
+  const PRIV_OWNER_UID_KEY = 'swmPrivateOwnerUidV1';
+  const PRIV_PENDING_KEY = 'swmPrivatePendingV1';
+  const PRIV_PENDING_DEL_KEY = 'swmPrivatePendingDeletesV1';
+  const PRIV_STASH_PREFIX = 'swmPrivateStashV1:';
+  const PRIV_HYDRATED_KEY = 'swmPrivateHydratedV1';
+
   let fbApp = null, fbAuth = null, fbDb = null, fbMod = null;
   let currentUser = null;
   let unsubscribers = [];
+  let privateUnsubscribers = [];
+  let activePrivateUid = '';
   let isApplyingCloud = false;
   let pushTimers = {};
+  let privatePushTimers = {};
   const lastRecordHash = {};
+  const privateLastRecordHash = {};
+  let hydratedPrivateColsThisSession = new Set();
 
   const rawSetItem = Storage.prototype.setItem;
   const rawGetItem = Storage.prototype.getItem;
@@ -238,6 +266,7 @@
     for (const k of pending) {
       await pushStoreDiff(k);
     }
+    await flushPrivatePendingStores(currentUser.uid);
   }
   window.addEventListener('online', () => { retryAttempt = 0; flushPendingStores(); });
 
@@ -515,10 +544,12 @@
             if (window.SWM_PERF && !window.SWM_PERF.authRestoreMs) {
               window.SWM_PERF.authRestoreMs = Math.round(performance.now() - window.SWM_PERF.navStart);
             }
+            const nextUid = user ? user.uid : '';
             currentUser = user;
+            handlePrivateAccountTransition(nextUid);
             applyRoleClasses();
             if (canContribute(user)) {
-              const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
+              const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0 || getPrivatePendingStores(nextUid).size > 0;
               if (navigator.onLine && hasPending && isCloudHydrated()) {
                 setPill('syncing');
                 flushPendingStores();
@@ -526,7 +557,7 @@
                 setPill(isCloudHydrated() ? 'synced' : 'loading');
               }
             } else {
-              // Guest: keep Public listeners running & keep 100% of local data intact!
+              // Guest: keep Public listeners running, private data cleared & isolated!
               lastSyncError = '';
               setPill(navigator.onLine ? (isCloudHydrated() ? 'synced' : 'local') : 'offline');
             }
@@ -549,11 +580,22 @@
     unsubscribers = [];
   }
 
-  // Pause listeners when tab is hidden to save Spark Plan quota; resume on focus (works for BOTH Guest & Admin!)
+  function stopPrivateListeners() {
+    privateUnsubscribers.forEach(u => { try { u(); } catch (_) {} });
+    privateUnsubscribers = [];
+    Object.keys(privatePushTimers).forEach(k => { clearTimeout(privatePushTimers[k]); delete privatePushTimers[k]; });
+  }
+
+  // Pause listeners when tab is hidden to save Spark Plan quota; resume on focus
   document.addEventListener('visibilitychange', () => {
     if (!fbDb || !fbMod) return;
-    if (document.hidden) stopListeners();
-    else startPublicListeners();
+    if (document.hidden) {
+      stopListeners();
+      stopPrivateListeners();
+    } else {
+      startPublicListeners();
+      if (currentUser && currentUser.uid) startPrivateListeners(currentUser.uid);
+    }
   });
 
   // ===== Shared Public Master DB Realtime Listeners (Public Read — NO login required!) =====
@@ -921,10 +963,546 @@
     }
   }
 
+  // =========================================================================
+  // STRICTLY USER-SCOPED PRIVATE SYNC ENGINE (users/{uid}/...)
+  // Handles:
+  //   - swmReadingAnnotationsV1 -> users/{uid}/reading_vocab/{docId}
+  //   - swmReadingPracticeV1    -> users/{uid}/reading_practice/{docId}
+  //   - swmReadingViewPrefsV1   -> users/{uid}/preferences/reading_view
+  // Guarantees:
+  //   - Zero private data written to public/master
+  //   - Sign-out & account switching NEVER expose cached data from previous UID
+  //   - Offline private edits stay stashed & bound to their original UID
+  //   - Stale sessions CANNOT write to another user's Firestore path
+  // =========================================================================
+
+  function getPrivatePendingMap() { return safeParse(rawGetItem.call(localStorage, PRIV_PENDING_KEY), {}); }
+  function getPrivatePendingStores(uid) {
+    if (!uid) return new Set();
+    const map = getPrivatePendingMap();
+    return new Set(Array.isArray(map[uid]) ? map[uid] : []);
+  }
+  function markPrivateStorePending(uid, storeKey) {
+    if (!uid) return;
+    const map = getPrivatePendingMap();
+    const s = new Set(Array.isArray(map[uid]) ? map[uid] : []);
+    s.add(storeKey);
+    map[uid] = [...s];
+    rawSetItem.call(localStorage, PRIV_PENDING_KEY, JSON.stringify(map));
+  }
+  function clearPrivateStorePending(uid, storeKey) {
+    if (!uid) return;
+    const map = getPrivatePendingMap();
+    const s = new Set(Array.isArray(map[uid]) ? map[uid] : []);
+    if (s.delete(storeKey)) {
+      map[uid] = [...s];
+      rawSetItem.call(localStorage, PRIV_PENDING_KEY, JSON.stringify(map));
+    }
+  }
+  function getPrivatePendingDeletes(uid) {
+    if (!uid) return {};
+    const map = safeParse(rawGetItem.call(localStorage, PRIV_PENDING_DEL_KEY), {});
+    return (map[uid] && typeof map[uid] === 'object') ? map[uid] : {};
+  }
+  function addPrivatePendingDelete(uid, storeKey, recId, deletedAtIso) {
+    if (!uid) return;
+    const map = safeParse(rawGetItem.call(localStorage, PRIV_PENDING_DEL_KEY), {});
+    if (!map[uid] || typeof map[uid] !== 'object') map[uid] = {};
+    map[uid][`${storeKey}:${recId}`] = deletedAtIso || new Date().toISOString();
+    rawSetItem.call(localStorage, PRIV_PENDING_DEL_KEY, JSON.stringify(map));
+  }
+  function removePrivatePendingDelete(uid, storeKey, recId) {
+    if (!uid) return;
+    const map = safeParse(rawGetItem.call(localStorage, PRIV_PENDING_DEL_KEY), {});
+    if (map[uid] && (`${storeKey}:${recId}` in map[uid])) {
+      delete map[uid][`${storeKey}:${recId}`];
+      rawSetItem.call(localStorage, PRIV_PENDING_DEL_KEY, JSON.stringify(map));
+    }
+  }
+  function isPrivateHydrated(uid) {
+    if (!uid) return false;
+    const map = safeParse(rawGetItem.call(localStorage, PRIV_HYDRATED_KEY), {});
+    return !!map[uid];
+  }
+  function markPrivateHydrated(uid) {
+    if (!uid) return;
+    const map = safeParse(rawGetItem.call(localStorage, PRIV_HYDRATED_KEY), {});
+    map[uid] = new Date().toISOString();
+    rawSetItem.call(localStorage, PRIV_HYDRATED_KEY, JSON.stringify(map));
+  }
+
+  function stashPrivateStateForUid(uid) {
+    if (!uid) return;
+    const stores = {};
+    ALL_PRIVATE_KEYS.forEach(k => {
+      const raw = rawGetItem.call(localStorage, k);
+      if (raw != null) stores[k] = raw;
+    });
+    try {
+      rawSetItem.call(localStorage, PRIV_STASH_PREFIX + uid, JSON.stringify({
+        uid,
+        stashedAt: new Date().toISOString(),
+        stores
+      }));
+    } catch (_) {}
+  }
+
+  function clearActivePrivateLocalStores() {
+    isApplyingCloud = true;
+    try {
+      ALL_PRIVATE_KEYS.forEach(k => rawRemoveItem.call(localStorage, k));
+      Object.keys(privateLastRecordHash).forEach(k => delete privateLastRecordHash[k]);
+    } finally {
+      isApplyingCloud = false;
+    }
+  }
+
+  function restorePrivateStateForUid(uid) {
+    if (!uid) return;
+    const stash = safeParse(rawGetItem.call(localStorage, PRIV_STASH_PREFIX + uid), null);
+    if (!stash || stash.uid !== uid || !stash.stores) return;
+    isApplyingCloud = true;
+    try {
+      ALL_PRIVATE_KEYS.forEach(k => {
+        if (typeof stash.stores[k] === 'string') {
+          rawSetItem.call(localStorage, k, stash.stores[k]);
+        }
+      });
+    } finally {
+      isApplyingCloud = false;
+    }
+  }
+
+  function seedPrivateHashes(uid) {
+    Object.keys(privateLastRecordHash).forEach(k => delete privateLastRecordHash[k]);
+    if (!uid) return;
+    ALL_PRIVATE_ARRAY_KEYS.forEach(k => {
+      const arr = safeParse(rawGetItem.call(localStorage, k), []);
+      if (Array.isArray(arr)) {
+        arr.forEach(r => {
+          if (r && r.id) privateLastRecordHash[`${uid}:${k}:${r.id}`] = JSON.stringify(r);
+        });
+      }
+    });
+  }
+
+  function handlePrivateAccountTransition(nextUid) {
+    const cleanNext = String(nextUid || '');
+    const storedOwner = String(rawGetItem.call(localStorage, PRIV_OWNER_UID_KEY) || '');
+    const prevUid = activePrivateUid || storedOwner;
+
+    if (prevUid && prevUid !== cleanNext) {
+      // Stash outgoing user's local private state (including any offline edits) under their own UID, then WIPE active keys!
+      stashPrivateStateForUid(prevUid);
+      stopPrivateListeners();
+      clearActivePrivateLocalStores();
+      hydratedPrivateColsThisSession = new Set();
+    }
+
+    activePrivateUid = cleanNext;
+    if (!cleanNext) {
+      // Guest / signed out: ensure zero leftover private data from any previous user remains visible
+      stopPrivateListeners();
+      if (storedOwner) {
+        clearActivePrivateLocalStores();
+        rawRemoveItem.call(localStorage, PRIV_OWNER_UID_KEY);
+      }
+      return;
+    }
+
+    // Authenticated user signed in or switched accounts
+    if (storedOwner !== cleanNext) {
+      clearActivePrivateLocalStores();
+      restorePrivateStateForUid(cleanNext);
+      rawSetItem.call(localStorage, PRIV_OWNER_UID_KEY, cleanNext);
+    }
+    seedPrivateHashes(cleanNext);
+    startPrivateListeners(cleanNext);
+  }
+
+  function startPrivateListeners(uid) {
+    if (!fbDb || !fbMod || !uid) return;
+    stopPrivateListeners();
+    const m = fbMod;
+    hydratedPrivateColsThisSession = new Set();
+
+    UNIQUE_PRIVATE_COLLECTIONS.forEach(colName => {
+      const colRef = m.collection(fbDb, 'users', uid, colName);
+      const unsub = m.onSnapshot(colRef, { includeMetadataChanges: true }, snap => {
+        // Stale-session guard: ignore snapshot if user signed out or switched accounts
+        if (!currentUser || currentUser.uid !== uid || activePrivateUid !== uid) return;
+        if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+          hydratedPrivateColsThisSession.add(colName);
+          if (hydratedPrivateColsThisSession.size >= UNIQUE_PRIVATE_COLLECTIONS.length) {
+            markPrivateHydrated(uid);
+            flushPrivatePendingStores(uid);
+          }
+        }
+        if (snap.empty) return;
+        const byStore = {};
+        snap.docs.forEach(d => {
+          const rec = d.data();
+          if (!rec || !rec.storeKey || PRIVATE_ARRAY_STORE_COLLECTION[rec.storeKey] !== colName) return;
+          if (!byStore[rec.storeKey]) byStore[rec.storeKey] = [];
+          byStore[rec.storeKey].push(rec);
+        });
+
+        isApplyingCloud = true;
+        let uiDirty = false;
+        try {
+          Object.entries(byStore).forEach(([storeKey, remoteDocs]) => {
+            const localArr = safeParse(rawGetItem.call(localStorage, storeKey), []);
+            const localMap = new Map((Array.isArray(localArr) ? localArr : []).filter(x => x && x.id).map(x => [String(x.id), x]));
+            const pendDeletes = getPrivatePendingDeletes(uid);
+            let changed = false;
+
+            remoteDocs.forEach(rd => {
+              const payload = rd.data;
+              const recId = String((payload && payload.id) || rd.id || '');
+              if (!recId) return;
+              const hKey = `${uid}:${storeKey}:${recId}`;
+              const metaKey = `u:${uid}:${storeKey}:${recId}`;
+              const serverMs = (rd.serverUpdatedAt && typeof rd.serverUpdatedAt.toMillis === 'function') ? rd.serverUpdatedAt.toMillis() : 0;
+              const tRem = serverMs || (Date.parse(rd.updatedAt || (payload && payload.updatedAt) || 0) || 0);
+              const cur = localMap.get(recId);
+              const tLoc = cur ? (Date.parse(cur.updatedAt || cur.createdAt || 0) || 0) : 0;
+              const remVer = Number(rd.version) || 1;
+
+              if (rd.deleted) {
+                const tDel = serverMs || (Date.parse(rd.deletedAt || rd.updatedAt || 0) || 0);
+                removePrivatePendingDelete(uid, storeKey, recId);
+                setRecordMeta(metaKey, { v: remVer, createdBy: uid, serverMs });
+                if (cur && tDel >= tLoc) {
+                  localMap.delete(recId);
+                  delete privateLastRecordHash[hKey];
+                  changed = true;
+                }
+                return;
+              }
+              if (!payload) return;
+              const pendDelIso = pendDeletes[`${storeKey}:${recId}`];
+              if (pendDelIso && (Date.parse(pendDelIso) || 0) >= tRem) return;
+
+              if (isValidIso(rd.createdAt)) {
+                setKnownCreatedAt(`u:${uid}:${storeKey}`, recId, rd.createdAt);
+                if (!isValidIso(payload.createdAt)) payload.createdAt = rd.createdAt;
+              }
+              setRecordMeta(metaKey, { v: remVer, createdBy: uid, serverMs });
+
+              const curJson = cur ? JSON.stringify(cur) : '';
+              const remJson = JSON.stringify(payload);
+              const locMeta = getVersionsMap()[metaKey] || {};
+              const remoteNewer = !cur || (remVer > (locMeta.v || 0)) || (tRem >= tLoc);
+              if (curJson !== remJson && remoteNewer) {
+                localMap.set(recId, payload);
+                privateLastRecordHash[hKey] = remJson;
+                changed = true;
+              }
+            });
+
+            if (changed) {
+              rawSetItem.call(localStorage, storeKey, JSON.stringify([...localMap.values()]));
+              uiDirty = true;
+            }
+          });
+        } finally {
+          isApplyingCloud = false;
+        }
+        if (uiDirty && typeof render === 'function') render();
+      }, err => {
+        lastSyncError = err && err.message ? err.message : 'Lỗi đồng bộ dữ liệu cá nhân';
+      });
+      privateUnsubscribers.push(unsub);
+    });
+
+    ALL_PRIVATE_PREFS_KEYS.forEach(prefStoreKey => {
+      const prefDocId = PRIVATE_PREFS_DOC[prefStoreKey];
+      const ref = m.doc(fbDb, 'users', uid, 'preferences', prefDocId);
+      const unsub = m.onSnapshot(ref, snap => {
+        if (!currentUser || currentUser.uid !== uid || activePrivateUid !== uid) return;
+        if (!snap.exists()) return;
+        const d = snap.data();
+        if (!d || !d.data || typeof d.data !== 'object') return;
+        const str = JSON.stringify(d.data);
+        if (rawGetItem.call(localStorage, prefStoreKey) !== str) {
+          isApplyingCloud = true;
+          try { rawSetItem.call(localStorage, prefStoreKey, str); } finally { isApplyingCloud = false; }
+          if (typeof render === 'function') render();
+        }
+      });
+      privateUnsubscribers.push(unsub);
+    });
+  }
+
+  async function pushPrivateStoreDiff(storeKey, expectedUid) {
+    // STRICT STALE-SESSION GUARD: verify live Firebase Auth UID matches expectedUid!
+    const liveUid = (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid) || (currentUser && currentUser.uid) || '';
+    const uid = expectedUid || liveUid;
+    if (!uid || !liveUid || liveUid !== uid || activePrivateUid !== uid || !fbDb || !fbMod) return;
+    const m = fbMod;
+    const devId = getDeviceId();
+    const nowIso = new Date().toISOString();
+
+    if (PRIVATE_PREFS_DOC[storeKey]) {
+      const prefDocId = PRIVATE_PREFS_DOC[storeKey];
+      const raw = rawGetItem.call(localStorage, storeKey);
+      const dataObj = safeParse(raw, null);
+      if (!dataObj || typeof dataObj !== 'object' || Array.isArray(dataObj)) return;
+      try {
+        await m.setDoc(m.doc(fbDb, 'users', uid, 'preferences', prefDocId), {
+          id: prefDocId,
+          updatedAt: nowIso,
+          deviceId: devId,
+          data: dataObj,
+          updatedBy: uid,
+          serverUpdatedAt: m.serverTimestamp()
+        }, { merge: true });
+        clearPrivateStorePending(uid, storeKey);
+      } catch (err) {
+        lastSyncError = err && err.message ? err.message : 'Lỗi đồng bộ tùy chọn cá nhân';
+        markPrivateStorePending(uid, storeKey);
+        scheduleRetry();
+      }
+      return;
+    }
+
+    const colName = PRIVATE_ARRAY_STORE_COLLECTION[storeKey];
+    if (!colName) return;
+    const arr = safeParse(rawGetItem.call(localStorage, storeKey), []);
+    if (!Array.isArray(arr)) return;
+    if (!arr.length && !isPrivateHydrated(uid)) return;
+
+    const currentIds = new Set();
+    const ops = [];
+    const pendDeletes = getPrivatePendingDeletes(uid);
+    let localArrStamped = false;
+
+    arr.forEach(r => {
+      if (!r || !r.id) return;
+      const idStr = String(r.id);
+      currentIds.add(idStr);
+      const hKey = `${uid}:${storeKey}:${idStr}`;
+      const preJson = JSON.stringify(r);
+      if (privateLastRecordHash[hKey] !== preJson) {
+        const { createdAt, mutatedLocal } = resolveRecordCreatedAt(`u:${uid}:${storeKey}`, r, nowIso);
+        if (mutatedLocal) localArrStamped = true;
+        const json = mutatedLocal ? JSON.stringify(r) : preJson;
+        ops.push({ type: 'upsert', id: idStr, data: r, createdAt, hKey, metaKey: `u:${uid}:${storeKey}:${idStr}`, json });
+      }
+    });
+    if (localArrStamped) rawSetItem.call(localStorage, storeKey, JSON.stringify(arr));
+
+    const delIds = new Set();
+    Object.keys(privateLastRecordHash).forEach(hKey => {
+      const pfx = `${uid}:${storeKey}:`;
+      if (hKey.startsWith(pfx)) {
+        const oldId = hKey.slice(pfx.length);
+        if (!currentIds.has(oldId)) delIds.add(oldId);
+      }
+    });
+    Object.keys(pendDeletes).forEach(dk => {
+      if (dk.startsWith(storeKey + ':')) {
+        const oldId = dk.slice(storeKey.length + 1);
+        if (!currentIds.has(oldId)) delIds.add(oldId);
+      }
+    });
+    delIds.forEach(oldId => {
+      ops.push({
+        type: 'delete',
+        id: oldId,
+        hKey: `${uid}:${storeKey}:${oldId}`,
+        metaKey: `u:${uid}:${storeKey}:${oldId}`,
+        deletedAt: pendDeletes[`${storeKey}:${oldId}`] || nowIso
+      });
+    });
+
+    if (!ops.length) { clearPrivateStorePending(uid, storeKey); return; }
+
+    try {
+      const core = window.SWMSyncCore;
+      if (!core || typeof core.runChunkedUserTransactions !== 'function') {
+        throw new Error('Thiếu SWMSyncCore.runChunkedUserTransactions');
+      }
+      // Re-verify live UID immediately before transaction
+      if (!fbAuth || !fbAuth.currentUser || fbAuth.currentUser.uid !== uid) return;
+      await core.runChunkedUserTransactions({
+        db: fbDb,
+        fsMod: m,
+        uid,
+        devId,
+        colName,
+        storeKey,
+        ops,
+        nowIso,
+        docSafeId,
+        chunkSize: 10,
+        getBaseMeta: (_hKey, id) => getVersionsMap()[`u:${uid}:${storeKey}:${id}`] || {},
+        onChunkCommitted: (committedMeta) => {
+          for (const { op, status, finalVer, finalCreatedAt } of (committedMeta.stepMeta || [])) {
+            if (status === 'conflict_skipped') continue;
+            if (op.type === 'delete') {
+              delete privateLastRecordHash[op.hKey];
+              removePrivatePendingDelete(uid, storeKey, op.id);
+            } else {
+              privateLastRecordHash[op.hKey] = op.json;
+              removePrivatePendingDelete(uid, storeKey, op.id);
+              setKnownCreatedAt(`u:${uid}:${storeKey}`, op.id, finalCreatedAt);
+            }
+            setRecordMeta(op.metaKey, { v: finalVer, createdBy: uid });
+          }
+        }
+      });
+      clearPrivateStorePending(uid, storeKey);
+    } catch (err) {
+      lastSyncError = err && err.message ? err.message : 'Lỗi ghi dữ liệu cá nhân';
+      markPrivateStorePending(uid, storeKey);
+      scheduleRetry();
+    }
+  }
+
+  async function flushPrivatePendingStores(uid) {
+    if (!uid || !currentUser || currentUser.uid !== uid || !navigator.onLine) return;
+    const pending = [...getPrivatePendingStores(uid)];
+    for (const k of pending) {
+      await pushPrivateStoreDiff(k, uid);
+    }
+  }
+
+  // ===== SAFE EXPLICIT LEGACY MIGRATION (READ-ONLY PLANNER + CONFIRMED EXECUTOR) =====
+  // Identifies legacy reading_vocab / reading_practice records in public/master ONLY by
+  // trustworthy ownership metadata (createdBy or data.ownerUid). NEVER infers ownership
+  // from currentUser.uid, NEVER deletes original public/master records, NEVER overwrites
+  // existing private records in users/{uid}, and requires explicit { confirmed: true }.
+  async function planPrivateMigrationFromPublic() {
+    if (!currentUser || !currentUser.uid || !fbDb || !fbMod) {
+      throw new Error('Cần đăng nhập để kiểm tra kế hoạch migration cá nhân.');
+    }
+    const m = fbMod;
+    const uid = currentUser.uid;
+    const report = {
+      targetUid: uid,
+      scannedAt: new Date().toISOString(),
+      eligible: [],         // trustworthy owner === uid, not yet in users/{uid}
+      alreadyInPrivate: [], // duplicate / conflict in users/{uid} -> skipped, never overwritten
+      otherOwner: [],       // trustworthy owner !== uid -> skipped, never copied
+      unresolved: []        // missing / unknown ownership metadata -> reported, never migrated
+    };
+
+    for (const [storeKey, colName] of Object.entries(PRIVATE_ARRAY_STORE_COLLECTION)) {
+      const pubSnap = await m.getDocs(m.collection(fbDb, 'public', 'master', colName));
+      const privSnap = await m.getDocs(m.collection(fbDb, 'users', uid, colName));
+      const existingPrivIds = new Set();
+      privSnap.forEach(d => existingPrivIds.add(d.id));
+
+      pubSnap.forEach(d => {
+        const rec = d.data();
+        if (!rec || rec.deleted) return;
+        const payload = rec.data || {};
+        const docStoreKey = rec.storeKey || storeKey;
+        // Trustworthy ownership metadata ONLY — NEVER infer from currentUser!
+        const ownerUid = (typeof rec.createdBy === 'string' && rec.createdBy.trim())
+          ? rec.createdBy.trim()
+          : ((typeof payload.ownerUid === 'string' && payload.ownerUid.trim()) ? payload.ownerUid.trim() : '');
+
+        const entry = { docId: d.id, colName, storeKey: docStoreKey, ownerUid, record: rec };
+        if (!ownerUid) {
+          report.unresolved.push(entry);
+        } else if (ownerUid !== uid) {
+          report.otherOwner.push(entry);
+        } else if (existingPrivIds.has(d.id)) {
+          report.alreadyInPrivate.push(entry);
+        } else {
+          report.eligible.push(entry);
+        }
+      });
+    }
+    return report;
+  }
+
+  async function executePrivateMigrationFromPublic(plan, opts = {}) {
+    if (!opts || opts.confirmed !== true) {
+      throw new Error('Migration cá nhân yêu cầu xác nhận rõ ràng ({ confirmed: true }).');
+    }
+    if (!currentUser || !currentUser.uid || !plan || plan.targetUid !== currentUser.uid) {
+      throw new Error('Phiên đăng nhập không khớp với kế hoạch migration.');
+    }
+    const uid = currentUser.uid;
+    const m = fbMod;
+    const devId = getDeviceId();
+    const nowIso = new Date().toISOString();
+    let copied = 0;
+    let skippedExisting = 0;
+
+    for (const item of (plan.eligible || [])) {
+      const ref = m.doc(fbDb, 'users', uid, item.colName, item.docId);
+      const snap = await m.getDoc(ref);
+      if (snap.exists()) {
+        // Idempotent & non-overwriting: NEVER overwrite existing private records!
+        skippedExisting++;
+        continue;
+      }
+      const orig = item.record;
+      await m.setDoc(ref, {
+        id: item.docId,
+        storeKey: item.storeKey,
+        data: orig.data || {},
+        createdAt: isValidIso(orig.createdAt) ? orig.createdAt : nowIso,
+        updatedAt: isValidIso(orig.updatedAt) ? orig.updatedAt : nowIso,
+        createdBy: uid,
+        updatedBy: uid,
+        version: 1,
+        deviceId: devId,
+        deleted: false,
+        deletedAt: null,
+        serverUpdatedAt: m.serverTimestamp()
+      });
+      copied++;
+    }
+    // NEVER deletes original public/master records!
+    return {
+      targetUid: uid,
+      copied,
+      skippedExisting,
+      unresolvedCount: (plan.unresolved || []).length,
+      otherOwnerCount: (plan.otherOwner || []).length
+    };
+  }
+
   const prevSetItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
     prevSetItem.call(this, key, value);
-    if (this === localStorage && !isApplyingCloud && (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key])) {
+    if (this !== localStorage || isApplyingCloud) return;
+
+    // 1. Route Private User-Scoped Stores ONLY to users/{uid}/... (NEVER public/master!)
+    if (PRIVATE_ARRAY_STORE_COLLECTION[key] || PRIVATE_PREFS_DOC[key]) {
+      if (!currentUser || !currentUser.uid) return;
+      const uid = currentUser.uid;
+      markPrivateStorePending(uid, key);
+      if (PRIVATE_ARRAY_STORE_COLLECTION[key]) {
+        const nextArr = safeParse(value, []);
+        if (Array.isArray(nextArr)) {
+          const nextIds = new Set(nextArr.filter(x => x && x.id).map(x => String(x.id)));
+          const nowIso = new Date().toISOString();
+          const pfx = `${uid}:${key}:`;
+          Object.keys(privateLastRecordHash).forEach(hKey => {
+            if (hKey.startsWith(pfx)) {
+              const oldId = hKey.slice(pfx.length);
+              if (!nextIds.has(oldId)) {
+                addPrivatePendingDelete(uid, key, oldId, nowIso);
+                delete privateLastRecordHash[hKey];
+              }
+            }
+          });
+          nextIds.forEach(idStr => removePrivatePendingDelete(uid, key, idStr));
+        }
+      }
+      if (privatePushTimers[key]) clearTimeout(privatePushTimers[key]);
+      privatePushTimers[key] = setTimeout(() => pushPrivateStoreDiff(key, uid), 1500);
+      return;
+    }
+
+    // 2. Route Shared Public Master Stores -> public/master/...
+    if (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key]) {
       // ANY authenticated contributor's edits are queued to Shared Public Master DB!
       // Unauthenticated guests cannot write to Firestore.
       if (!canContribute(currentUser)) return;
@@ -1409,7 +1987,7 @@
     const expBtn = adminDlg.querySelector('#admExportJson');
     if (expBtn) expBtn.onclick = () => {
       const snap = {};
-      ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
+      ALL_BACKUP_KEYS.forEach(k => {
         const raw = rawGetItem.call(localStorage, k);
         if (raw != null) snap[k] = raw;
       });
@@ -1438,8 +2016,8 @@
         }
         const res = window.SWMSyncCore.restoreLocalBackupTransactional({
           jsonText: text,
-          allowedKeys: ALL_ARRAY_KEYS.concat(ALL_META_KEYS),
-          arrayStoreKeys: ALL_ARRAY_KEYS,
+          allowedKeys: ALL_BACKUP_KEYS,
+          arrayStoreKeys: ALL_ARRAY_KEYS.concat(ALL_PRIVATE_ARRAY_KEYS),
           getItem: k => rawGetItem.call(localStorage, k),
           setItem: (k, v) => rawSetItem.call(localStorage, k, v),
           removeItem: k => rawRemoveItem.call(localStorage, k),
@@ -1460,7 +2038,7 @@
         if (!rb || !rb.stores) return SWM.toast('Không tìm thấy bản hoàn tác.', 'err');
         if (!confirm(`Hoàn tác LocalStorage về trạng thái trước lần khôi phục JSON lúc ${rb.backedUpAt}?`)) return;
         window.SWMSyncCore.rollbackFromSavedSnapshot({
-          allowedKeys: ALL_ARRAY_KEYS.concat(ALL_META_KEYS),
+          allowedKeys: ALL_BACKUP_KEYS,
           getItem: k => rawGetItem.call(localStorage, k),
           setItem: (k, v) => rawSetItem.call(localStorage, k, v),
           removeItem: k => rawRemoveItem.call(localStorage, k),
@@ -1528,13 +2106,22 @@
     refreshPublicData: () => { stopListeners(); startPublicListeners(true); },
     migrateToPublicMaster,
     migrateAllLocalToFirestore: migrateToPublicMaster,
+    planPrivateMigrationFromPublic,
+    executePrivateMigrationFromPublic,
+    _handlePrivateAccountTransition: handlePrivateAccountTransition,
+    _getScopeMapping: () => ({
+      publicCollections: Object.assign({}, ARRAY_STORE_COLLECTION),
+      publicMeta: Object.assign({}, META_STORE_DOC),
+      privateCollections: Object.assign({}, PRIVATE_ARRAY_STORE_COLLECTION),
+      privatePrefs: Object.assign({}, PRIVATE_PREFS_DOC)
+    }),
     countLocalRecords,
     getHydration,
     getUser: () => currentUser,
     isAdmin: () => isAdminUser(currentUser),
     canContribute: () => canContribute(currentUser),
     requireLoginForContribute,
-    getSyncState: () => ({ state: lastSyncState, canContribute: canContribute(currentUser), isAdmin: isAdminUser(currentUser), pendingStores: [...getPendingStores()], pendingDeletes: getPendingDeletes(), lastError: lastSyncError }),
+    getSyncState: () => ({ state: lastSyncState, canContribute: canContribute(currentUser), isAdmin: isAdminUser(currentUser), pendingStores: [...getPendingStores()], pendingDeletes: getPendingDeletes(), activePrivateUid, lastError: lastSyncError }),
     resolveRecordCreatedAt
   };
 })();

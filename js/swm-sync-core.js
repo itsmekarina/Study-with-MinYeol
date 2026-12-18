@@ -35,10 +35,12 @@
     docSafeId,
     getBaseMeta,
     onChunkCommitted,
-    chunkSize = 10
+    chunkSize = 10,
+    scopeSegments = ['public', 'master']
   }) {
     const allConflicts = [];
     const committedIds = [];
+    const baseScope = Array.isArray(scopeSegments) && scopeSegments.length >= 2 ? scopeSegments : ['public', 'master'];
 
     for (let i = 0; i < ops.length; i += chunkSize) {
       const chunk = ops.slice(i, i + chunkSize);
@@ -56,7 +58,7 @@
             const reads = [];
             for (const op of chunk) {
               const dId = docSafeId(storeKey, op.id);
-              const ref = fsMod.doc(db, 'public', 'master', colName, dId);
+              const ref = fsMod.doc(db, ...baseScope, colName, dId);
               const snap = await tx.get(ref);
               const ex = snap.exists() ? snap.data() : null;
               lastSeenVersions[op.id] = (ex && typeof ex.version === 'number') ? ex.version : 0;
@@ -146,7 +148,7 @@
           if (typeof fsMod.getDoc === 'function') {
             for (const op of chunk) {
               try {
-                const ref = fsMod.doc(db, 'public', 'master', colName, docSafeId(storeKey, op.id));
+                const ref = fsMod.doc(db, ...baseScope, colName, docSafeId(storeKey, op.id));
                 const fresh = await fsMod.getDoc(ref);
                 const freshVer = (fresh.exists() && typeof fresh.data().version === 'number') ? fresh.data().version : 0;
                 if (freshVer !== (lastSeenVersions[op.id] || 0)) { versionChanged = true; break; }
@@ -315,8 +317,18 @@
     return { backedUpAt: rb.backedUpAt || '' };
   }
 
+  async function runChunkedUserTransactions(opts) {
+    if (!opts || !opts.uid) {
+      throw new Error('Private user sync requires an authenticated uid.');
+    }
+    return runChunkedPublicTransactions(Object.assign({}, opts, {
+      scopeSegments: ['users', opts.uid]
+    }));
+  }
+
   return {
     runChunkedPublicTransactions,
+    runChunkedUserTransactions,
     restoreLocalBackupTransactional,
     rollbackFromSavedSnapshot
   };

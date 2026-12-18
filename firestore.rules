@@ -4,19 +4,28 @@ rules_version = '2';
 // Assumed Data Model — StudywithMinYeol (sm-v34)
 // ===============================================================
 //
-// This security rules file supports two data scopes:
+// This security rules file supports three data scopes:
 //   A. Shared Public Master Database (Public Read – Any Authenticated User Write):
 //      - public/master/{collection}/{docId}
 //      - public/master/meta/{metaId}
-//   B. Legacy User-Scoped Personal Database (Owner Read/Write — preserved
+//   B. Authenticated User-Scoped Private IELTS Reading Data (Self Read/Write):
+//      - users/{userId}/reading_vocab/{docId}
+//      - users/{userId}/reading_practice/{docId}
+//      - users/{userId}/preferences/{prefId}
+//   C. Legacy User-Scoped Personal Database (Owner Read/Write — preserved
 //      for safe idempotent migration to public/master):
-//      - users/{userId}/{collection}/{docId}
+//      - users/{userId}/{legacyCollection}/{docId} (12 legacy collections)
 //      - users/{userId}/meta/{metaId}
 //
 // 1. Learning Record Subcollections: {scope}/{collection}/{docId}
-//    Allowed collections (14):
+//    Allowed collections on public/master (14):
 //      items, notes, blogs, planner, dictation, ielts, journal, languages, legacy,
 //      structures, confusing, readings, reading_vocab, reading_practice
+//    Allowed private self-scoped collections on users/{userId} (2):
+//      reading_vocab, reading_practice
+//    Allowed legacy owner-only collections on users/{userId} (12):
+//      items, notes, blogs, planner, dictation, ielts, journal, languages, legacy,
+//      structures, confusing, readings
 //    Document ID: {storeKey}__{sanitizedRecordId} (length 1..128)
 //    Fields:
 //      - id: string (required, immutable, must equal docId, length 1..128)
@@ -28,11 +37,21 @@ rules_version = '2';
 //      - deleted: bool (required) - tombstone flag
 //      - deletedAt: string | null (required; null when deleted == false, string 1..64 when deleted == true)
 //      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
-//      - createdBy: string (required on public/master, optional on legacy users/{uid}; immutable once set, must equal request.auth.uid on create/backfill, length 1..128)
-//      - updatedBy: string (required on public/master, optional on legacy users/{uid}; must equal request.auth.uid, length 1..128)
-//      - version: int (required on public/master, optional on legacy users/{uid}; == 1 on create/backfill, strictly existing + 1 on update)
+//      - createdBy: string (required on public/master and private reading_vocab/reading_practice, optional on legacy users/{uid}; immutable once set, must equal request.auth.uid on create/backfill, length 1..128)
+//      - updatedBy: string (required on public/master and private reading_vocab/reading_practice, optional on legacy users/{uid}; must equal request.auth.uid, length 1..128)
+//      - version: int (required on public/master and private reading_vocab/reading_practice, optional on legacy users/{uid}; == 1 on create/backfill, strictly existing + 1 on update)
 //
-// 2. Meta Documents: {scope}/meta/{metaId}
+// 2. User Preference Documents: users/{userId}/preferences/{prefId}
+//    Allowed Document IDs: 'reading_view'
+//    Fields:
+//      - id: string (required, immutable, must equal prefId, length 1..64)
+//      - updatedAt: string (required, ISO timestamp, length 1..64)
+//      - deviceId: string (required, length 1..64)
+//      - data: map (required, max 30 top-level keys) - preference payload
+//      - updatedBy: string (required, must equal request.auth.uid, length 1..128)
+//      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
+//
+// 3. Meta Documents: {scope}/meta/{metaId}
 //    Allowed Document IDs: 'profile', 'maps'
 //    Fields:
 //      - updatedAt: string (required, ISO timestamp, length 1..64)
@@ -64,6 +83,12 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
+    // Check if the authenticated user matches the userId path segment
+    // (used strictly for per-user private IELTS Reading collections & preferences)
+    function isSelf(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
     // Strict single-owner access for legacy personal Firebase Spark Plan data:
     // requires an authenticated, email-verified user matching both the
     // userId path segment and the owner's personal email address.
@@ -75,7 +100,7 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
-    // Shared allowlist of the 14 learning record collections
+    // Shared allowlist of the 14 learning record collections (public/master)
     function isAllowedRecordCollectionName(collectionName) {
       return collectionName in [
         'items',
@@ -93,6 +118,30 @@ service cloud.firestore {
         'reading_vocab',
         'reading_practice'
       ];
+    }
+
+    // Allowlist of the 12 legacy owner-only collections under users/{userId}
+    // (explicitly excludes reading_vocab & reading_practice to prevent overlap)
+    function isAllowedLegacyUserCollectionName(collectionName) {
+      return collectionName in [
+        'items',
+        'notes',
+        'blogs',
+        'planner',
+        'dictation',
+        'ielts',
+        'journal',
+        'languages',
+        'legacy',
+        'structures',
+        'confusing',
+        'readings'
+      ];
+    }
+
+    // Allowlist of private user preference document IDs
+    function isAllowedUserPreferenceDocId(prefId) {
+      return prefId in ['reading_view'];
     }
 
     // Shared allowlist of meta document IDs
@@ -233,6 +282,32 @@ service cloud.firestore {
              data.stores.size() <= 20;
     }
 
+    function isValidUserPreference(data, prefId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'updatedAt',
+               'deviceId',
+               'data',
+               'updatedBy',
+               'serverUpdatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'updatedAt',
+               'deviceId',
+               'data',
+               'updatedBy'
+             ]) &&
+             isBoundedString(data.id, 1, 64) &&
+             data.id == prefId &&
+             isBoundedString(data.updatedAt, 1, 64) &&
+             isBoundedString(data.deviceId, 1, 64) &&
+             data.data is map &&
+             data.data.size() <= 30 &&
+             isBoundedString(data.updatedBy, 1, 128) &&
+             data.updatedBy == request.auth.uid;
+    }
+
     // ===============================================================
     // Shared Public Master Database
     // (Everyone Can Contribute: Public Read – Any Authenticated User Write)
@@ -282,34 +357,93 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Legacy User-Scoped Collections (Preserved for Safe Migration)
+    // User-Scoped Private IELTS Reading Data & Legacy Owner Collections
     // ===============================================================
 
     match /users/{userId} {
 
-      // 1. Learning Record Subcollections
+      // 1. Personal IELTS Reading Annotations (swmReadingAnnotationsV1)
+      //    Strictly scoped to the authenticated user (isSelf); hard-delete blocked.
+      match /reading_vocab/{docId} {
+        allow read: if isSelf(userId);
+
+        allow create: if isSelf(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isValidContributorCreate(request.resource.data) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isSelf(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
+                         isValidContributorUpdate(request.resource.data, resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        // Hard-delete is forbidden; deletion uses audited soft-delete tombstones via UPDATE.
+        allow delete: if false;
+      }
+
+      // 2. Personal IELTS Reading Practice Attempts & Mistake Analysis (swmReadingPracticeV1)
+      //    Strictly scoped to the authenticated user (isSelf); hard-delete blocked.
+      match /reading_practice/{docId} {
+        allow read: if isSelf(userId);
+
+        allow create: if isSelf(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isValidContributorCreate(request.resource.data) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isSelf(userId) &&
+                         isValidRecord(request.resource.data, docId) &&
+                         isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
+                         isValidContributorUpdate(request.resource.data, resource.data) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        // Hard-delete is forbidden; deletion uses audited soft-delete tombstones via UPDATE.
+        allow delete: if false;
+      }
+
+      // 3. Personal UI Preferences (allowlisted: 'reading_view')
+      //    Strictly scoped to the authenticated user (isSelf); hard-delete blocked.
+      match /preferences/{prefId} {
+        allow read: if isAllowedUserPreferenceDocId(prefId) && isSelf(userId);
+
+        allow create: if isAllowedUserPreferenceDocId(prefId) &&
+                         isSelf(userId) &&
+                         isValidUserPreference(request.resource.data, prefId) &&
+                         isValidServerTimestampCreate(request.resource.data);
+
+        allow update: if isAllowedUserPreferenceDocId(prefId) &&
+                         isSelf(userId) &&
+                         isValidUserPreference(request.resource.data, prefId) &&
+                         isValidServerTimestampUpdate(request.resource.data, resource.data);
+
+        allow delete: if false;
+      }
+
+      // 4. Legacy Owner-Only Learning Record Subcollections (12 collections;
+      //    excludes reading_vocab & reading_practice to avoid rule overlap)
       match /{collectionName}/{docId} {
-        function isAllowedRecordCollection() {
-          return isAllowedRecordCollectionName(collectionName);
+        function isAllowedLegacyRecordCollection() {
+          return isAllowedLegacyUserCollectionName(collectionName);
         }
 
-        allow read: if isAllowedRecordCollection() && isOwner(userId);
+        allow read: if isAllowedLegacyRecordCollection() && isOwner(userId);
 
-        allow create: if isAllowedRecordCollection() &&
+        allow create: if isAllowedLegacyRecordCollection() &&
                          isOwner(userId) &&
                          isValidRecord(request.resource.data, docId) &&
                          isValidServerTimestampCreate(request.resource.data);
 
-        allow update: if isAllowedRecordCollection() &&
+        allow update: if isAllowedLegacyRecordCollection() &&
                          isOwner(userId) &&
                          isValidRecord(request.resource.data, docId) &&
                          isImmutableRecordFieldsPreserved(request.resource.data, resource.data) &&
                          isValidServerTimestampUpdate(request.resource.data, resource.data);
 
-        allow delete: if isAllowedRecordCollection() && isOwner(userId);
+        allow delete: if isAllowedLegacyRecordCollection() && isOwner(userId);
       }
 
-      // 2. Meta Documents ('profile' and 'maps')
+      // 5. Legacy Owner-Only Meta Documents ('profile' and 'maps')
       match /meta/{metaId} {
         function isAllowedMetaDoc() {
           return isAllowedMetaDocId(metaId);
