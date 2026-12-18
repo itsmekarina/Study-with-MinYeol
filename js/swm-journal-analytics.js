@@ -169,6 +169,143 @@
         <h3>✅ Hoàn thành thói quen (${statRange === '12m' ? 'lượt/tháng' : '%/ngày'})</h3>
         ${SWMCharts.barChart(habitSeries, { unit: statRange === '12m' ? ' lượt' : '%', emptyText: 'Chưa có dữ liệu hoàn thành thói quen.' })}
       </div>
+
+      ${buildReadingAnalyticsHtml()}
+    `;
+  }
+
+  function buildReadingAnalyticsHtml() {
+    const attempts = (window.SWM_RD_Q && typeof SWM_RD_Q.getAllAttempts === 'function')
+      ? SWM_RD_Q.getAllAttempts()
+      : [];
+    const totalAttempts = attempts.length;
+    if (!totalAttempts) {
+      return `
+        <div class="panel" id="swmReadingAnalyticsSec">
+          <div class="panel-head">
+            <h3>📖 Phân tích IELTS Reading</h3>
+            <button type="button" class="soft" onclick="if(typeof setView==='function')setView('reading')">Mở IELTS Reading →</button>
+          </div>
+          <div class="empty">Chưa có lần nộp bài IELTS Reading nào. Hoàn thành câu hỏi trong tab <b>📖 IELTS Reading → 📝 Câu hỏi</b> để xem điểm số, độ chính xác theo dạng câu hỏi và phân tích lỗi sai tại đây!</div>
+        </div>
+      `;
+    }
+
+    const passagesDone = new Set(attempts.map(a => a.passageId).filter(Boolean)).size;
+    const scored = attempts.filter(a => a.percentage != null);
+    const avgPct = scored.length ? Math.round(scored.reduce((s, a) => s + a.percentage, 0) / scored.length) : null;
+    const maxPct = scored.length ? Math.max(...scored.map(a => a.percentage)) : null;
+    const totalCorrect = attempts.reduce((s, a) => s + (Number(a.correct) || 0), 0);
+    const totalIncorrect = attempts.reduce((s, a) => s + (Number(a.incorrect) || 0) + (Number(a.unanswered) || 0), 0);
+    const totalTimeMin = Math.round(attempts.reduce((s, a) => s + (Number(a.timeSpentSec) || 0), 0) / 60);
+
+    // Recent score trend (chronological order, last 12 scored attempts)
+    const trendSeries = scored.slice(0, 12).reverse().map((a, idx) => ({
+      label: `#${idx + 1} ${(a.submittedAt || '').slice(5, 10)}`,
+      value: a.percentage
+    }));
+
+    // Question type aggregation + trend (compare first half vs second half of attempts)
+    const qTypeMap = {};
+    const chronological = attempts.slice().reverse();
+    chronological.forEach((att, attIdx) => {
+      const bd = att.questionTypeBreakdown || {};
+      const isRecentHalf = attIdx >= Math.floor(chronological.length / 2);
+      Object.keys(bd).forEach(tId => {
+        const b = bd[tId];
+        if (!qTypeMap[tId]) {
+          qTypeMap[tId] = { type: tId, total: 0, gradable: 0, correct: 0, incorrect: 0, earlyC: 0, earlyG: 0, lateC: 0, lateG: 0 };
+        }
+        const m = qTypeMap[tId];
+        m.total += Number(b.total) || 0;
+        m.gradable += Number(b.gradable) || 0;
+        m.correct += Number(b.correct) || 0;
+        m.incorrect += (Number(b.incorrect) || 0) + (Number(b.unanswered) || 0);
+        if (isRecentHalf) { m.lateC += Number(b.correct) || 0; m.lateG += Number(b.gradable) || 0; }
+        else { m.earlyC += Number(b.correct) || 0; m.earlyG += Number(b.gradable) || 0; }
+      });
+    });
+    const qTypeRows = Object.values(qTypeMap).sort((a, b) => b.total - a.total);
+    const qTypeLabels = (window.SWM_RD_Q && SWM_RD_Q.QTYPE_MAP) || {};
+
+    // Mistake category analysis
+    const mkMap = {};
+    let totalTaggedMistakes = 0;
+    attempts.forEach(att => {
+      (att.answersSnapshot || []).forEach(ans => {
+        if (ans.mistakeCategory) {
+          mkMap[ans.mistakeCategory] = (mkMap[ans.mistakeCategory] || 0) + 1;
+          totalTaggedMistakes++;
+        }
+      });
+    });
+    const mkLabels = (window.SWM_RD_Q && SWM_RD_Q.MISTAKE_MAP) || {};
+    const mkRows = Object.entries(mkMap)
+      .map(([id, count]) => ({ id, count, label: (mkLabels[id] && mkLabels[id].label) || id }))
+      .sort((a, b) => b.count - a.count);
+
+    return `
+      <div class="panel" id="swmReadingAnalyticsSec">
+        <div class="panel-head">
+          <h3>📖 Phân tích IELTS Reading</h3>
+          <button type="button" class="soft" onclick="if(typeof setView==='function')setView('reading')">Mở IELTS Reading →</button>
+        </div>
+
+        <div class="swm-kpi-grid" style="margin-bottom:12px">
+          <div class="swm-kpi"><div class="small">Số lần làm bài</div><div class="v">${totalAttempts}</div><div class="small">${passagesDone} bài đọc</div></div>
+          <div class="swm-kpi"><div class="small">Điểm trung bình</div><div class="v">${avgPct != null ? avgPct + '%' : '—'}</div><div class="small">Cao nhất: ${maxPct != null ? maxPct + '%' : '—'}</div></div>
+          <div class="swm-kpi"><div class="small">Tổng Đúng / Sai</div><div class="v">${totalCorrect} / ${totalIncorrect}</div><div class="small">${(totalCorrect + totalIncorrect) ? Math.round((totalCorrect / (totalCorrect + totalIncorrect)) * 100) + '% chính xác' : 'Chưa chấm'}</div></div>
+          <div class="swm-kpi"><div class="small">Tổng thời gian đọc</div><div class="v">${totalTimeMin}p</div><div class="small">luyện Reading</div></div>
+        </div>
+
+        <div class="swm-grid2">
+          <div class="panel" style="margin:0">
+            <h4 style="margin:0 0 8px">📈 Xu hướng điểm số gần đây (%)</h4>
+            ${SWMCharts.lineChart(trendSeries, { unit: '%', emptyText: 'Cần có câu hỏi có đáp án chuẩn để vẽ biểu đồ điểm.' })}
+          </div>
+          <div class="panel" style="margin:0">
+            <h4 style="margin:0 0 8px">🔍 Phân tích nguyên nhân lỗi sai (${totalTaggedMistakes})</h4>
+            ${mkRows.length ? `<div style="display:flex;flex-direction:column;gap:8px">${mkRows.map(r => {
+              const pct = Math.round((r.count / totalTaggedMistakes) * 100);
+              return `<div>
+                <div class="row" style="justify-content:space-between;font-size:12.5px"><span>${esc(r.label)}</span><b>${r.count} (${pct}%)</b></div>
+                <div class="swm-an-bar"><i style="width:${pct}%"></i></div>
+              </div>`;
+            }).join('')}</div>` : '<div class="small" style="opacity:.8">Chưa có lỗi sai nào được gắn thẻ nguyên nhân. Sau khi nộp bài Reading, hãy chọn nguyên nhân lỗi sai ở màn hình kết quả để theo dõi điểm yếu nhé!</div>'}
+          </div>
+        </div>
+
+        <div style="margin-top:14px">
+          <h4 style="margin:0 0 8px">🎯 Độ chính xác theo dạng câu hỏi (Question Type Analysis)</h4>
+          ${qTypeRows.length ? `
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Dạng câu hỏi</th><th>Đã làm</th><th>Đúng</th><th>Sai / Trống</th><th>Độ chính xác</th><th>Xu hướng</th></tr></thead>
+                <tbody>
+                  ${qTypeRows.map(r => {
+                    const acc = r.gradable ? Math.round((r.correct / r.gradable) * 100) : null;
+                    let trend = '→';
+                    if (r.earlyG > 0 && r.lateG > 0) {
+                      const d = (r.lateC / r.lateG) - (r.earlyC / r.earlyG);
+                      if (d >= 0.08) trend = '<span style="color:#15803D;font-weight:700">↑ Cải thiện</span>';
+                      else if (d <= -0.08) trend = '<span style="color:#B91C1C;font-weight:700">↓ Giảm</span>';
+                      else trend = '<span style="opacity:.7">→ Ổn định</span>';
+                    }
+                    return `<tr>
+                      <td><b>${esc((qTypeLabels[r.type] && qTypeLabels[r.type].label) || r.type)}</b></td>
+                      <td>${r.total}</td>
+                      <td style="color:#15803D;font-weight:700">${r.correct}</td>
+                      <td style="color:#B91C1C">${r.incorrect}</td>
+                      <td>${acc != null ? `<div class="row" style="gap:6px;align-items:center"><div class="swm-an-bar" style="width:70px"><i style="width:${acc}%"></i></div><b>${acc}%</b></div>` : '<span class="small">Chưa chấm</span>'}</td>
+                      <td>${trend}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : '<div class="small">Chưa có dữ liệu dạng câu hỏi.</div>'}
+        </div>
+      </div>
     `;
   }
 

@@ -31,11 +31,7 @@ const APP_SHELL = [
   './js/swm-firebase-config.js',
   './js/swm-sync-core.js',
   './js/swm-firebase-sync.js',
-  './js/swm-unit5.js',
-  './js/swm-pwa.js',
-  './data/unit5-food-on-the-move.json',
-  './data/unit5-lesson-notes.json',
-  './data/unit5-food-on-the-move.csv'
+  './js/swm-pwa.js'
 ];
 
 self.addEventListener('install', event => {
