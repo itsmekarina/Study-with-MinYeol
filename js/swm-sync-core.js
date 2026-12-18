@@ -43,76 +43,105 @@
     for (let i = 0; i < ops.length; i += chunkSize) {
       const chunk = ops.slice(i, i + chunkSize);
       let committed = { stepMeta: [], chunkConflicts: [] };
+      const maxAttempts = 4;
 
-      await fsMod.runTransaction(db, async tx => {
-        const chunkConflicts = [];
-        const stepMeta = [];
-        // Phase 1: ALL reads before ANY write (Firestore Transaction requirement)
-        const reads = [];
-        for (const op of chunk) {
-          const dId = docSafeId(storeKey, op.id);
-          const ref = fsMod.doc(db, 'public', 'master', colName, dId);
-          const snap = await tx.get(ref);
-          reads.push({ op, dId, ref, ex: snap.exists() ? snap.data() : null });
-        }
-        // Phase 2: ALL writes atomically against locked snapshot versions
-        for (const { op, dId, ref, ex } of reads) {
-          const baseMeta = (typeof getBaseMeta === 'function' ? getBaseMeta(op.hKey, op.id) : null) || {};
-          const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
-          const finalVer = hasExVer ? (ex.version + 1) : 1;
-          const finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
-          const finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        let lastSeenVersions = {};
+        try {
+          await fsMod.runTransaction(db, async tx => {
+            const chunkConflicts = [];
+            const stepMeta = [];
+            lastSeenVersions = {};
+            // Phase 1: ALL reads before ANY write (Firestore Transaction requirement)
+            const reads = [];
+            for (const op of chunk) {
+              const dId = docSafeId(storeKey, op.id);
+              const ref = fsMod.doc(db, 'public', 'master', colName, dId);
+              const snap = await tx.get(ref);
+              const ex = snap.exists() ? snap.data() : null;
+              lastSeenVersions[op.id] = (ex && typeof ex.version === 'number') ? ex.version : 0;
+              reads.push({ op, dId, ref, ex });
+            }
+            // Phase 2: ALL writes atomically against locked snapshot versions
+            for (const { op, dId, ref, ex } of reads) {
+              const baseMeta = (typeof getBaseMeta === 'function' ? getBaseMeta(op.hKey, op.id) : null) || {};
+              const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
+              const finalVer = hasExVer ? (ex.version + 1) : 1;
+              const finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
+              const finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
 
-          if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
-            chunkConflicts.push({
-              id: 'cf-' + Date.now() + '-' + op.id,
-              storeKey,
-              recordId: op.id,
-              savedAt: nowIso,
-              updatedBy: ex.updatedBy,
-              note: 'Concurrent edit detected during atomic transaction',
-              backupCopy: ex.data
-            });
+              if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
+                chunkConflicts.push({
+                  id: 'cf-' + Date.now() + '-' + op.id,
+                  storeKey,
+                  recordId: op.id,
+                  savedAt: nowIso,
+                  updatedBy: ex.updatedBy,
+                  note: 'Concurrent edit detected during atomic transaction',
+                  backupCopy: ex.data
+                });
+              }
+
+              if (op.forceInvalidPayload) {
+                tx.set(ref, op.forceInvalidPayload, { merge: true });
+              } else if (op.type === 'delete') {
+                const delAt = op.deletedAt || nowIso;
+                tx.set(ref, {
+                  id: dId,
+                  storeKey,
+                  data: {},
+                  createdAt: finalCreatedAt,
+                  updatedAt: delAt,
+                  createdBy: finalCreatedBy,
+                  updatedBy: uid,
+                  version: finalVer,
+                  deviceId: devId,
+                  deleted: true,
+                  deletedAt: delAt,
+                  serverUpdatedAt: fsMod.serverTimestamp()
+                }, { merge: true });
+              } else {
+                tx.set(ref, {
+                  id: dId,
+                  storeKey,
+                  data: op.data,
+                  createdAt: finalCreatedAt,
+                  updatedAt: String((op.data && op.data.updatedAt) || nowIso),
+                  createdBy: finalCreatedBy,
+                  updatedBy: uid,
+                  version: finalVer,
+                  deviceId: devId,
+                  deleted: false,
+                  deletedAt: null,
+                  serverUpdatedAt: fsMod.serverTimestamp()
+                }, { merge: true });
+              }
+              stepMeta.push({ op, finalVer, finalCreatedBy, finalCreatedAt });
+            }
+            committed = { stepMeta, chunkConflicts };
+          });
+          break; // Transaction succeeded!
+        } catch (err) {
+          const code = err && err.code ? String(err.code) : '';
+          const isVersionContentionCandidate = (code === 'permission-denied' || code === 'aborted' || code === 'failed-precondition');
+          if (!isVersionContentionCandidate || attempt >= maxAttempts) throw err;
+
+          // Verify whether a concurrent contributor advanced any doc's version (true contention vs genuine Rules error)
+          let versionChanged = false;
+          if (typeof fsMod.getDoc === 'function') {
+            for (const op of chunk) {
+              try {
+                const ref = fsMod.doc(db, 'public', 'master', colName, docSafeId(storeKey, op.id));
+                const fresh = await fsMod.getDoc(ref);
+                const freshVer = (fresh.exists() && typeof fresh.data().version === 'number') ? fresh.data().version : 0;
+                if (freshVer !== (lastSeenVersions[op.id] || 0)) { versionChanged = true; break; }
+              } catch (_) {}
+            }
           }
-
-          if (op.forceInvalidPayload) {
-            tx.set(ref, op.forceInvalidPayload, { merge: true });
-          } else if (op.type === 'delete') {
-            const delAt = op.deletedAt || nowIso;
-            tx.set(ref, {
-              id: dId,
-              storeKey,
-              data: {},
-              createdAt: finalCreatedAt,
-              updatedAt: delAt,
-              createdBy: finalCreatedBy,
-              updatedBy: uid,
-              version: finalVer,
-              deviceId: devId,
-              deleted: true,
-              deletedAt: delAt,
-              serverUpdatedAt: fsMod.serverTimestamp()
-            }, { merge: true });
-          } else {
-            tx.set(ref, {
-              id: dId,
-              storeKey,
-              data: op.data,
-              createdAt: finalCreatedAt,
-              updatedAt: String((op.data && op.data.updatedAt) || nowIso),
-              createdBy: finalCreatedBy,
-              updatedBy: uid,
-              version: finalVer,
-              deviceId: devId,
-              deleted: false,
-              deletedAt: null,
-              serverUpdatedAt: fsMod.serverTimestamp()
-            }, { merge: true });
-          }
-          stepMeta.push({ op, finalVer, finalCreatedBy, finalCreatedAt });
+          if (!versionChanged) throw err; // Genuine Rules denial -> fail fast!
+          await new Promise(r => setTimeout(r, 25 + Math.floor(Math.random() * 55)));
         }
-        committed = { stepMeta, chunkConflicts };
-      });
+      }
 
       if (committed.chunkConflicts.length) allConflicts.push(...committed.chunkConflicts);
       for (const s of committed.stepMeta) committedIds.push(s.op.id);
