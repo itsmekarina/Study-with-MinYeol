@@ -27,6 +27,7 @@ const APP_SHELL = [
   './js/swm-ielts-tracker.js',
   './js/swm-journal-analytics.js',
   './js/swm-firebase-config.js',
+  './js/swm-sync-core.js',
   './js/swm-firebase-sync.js',
   './js/swm-pwa.js'
 ];

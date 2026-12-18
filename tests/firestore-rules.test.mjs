@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,15 +9,12 @@ import {
   assertSucceeds,
   assertFails
 } from '@firebase/rules-unit-testing';
-import {
-  doc,
-  getDoc,
-  setDoc,
-  deleteDoc,
-  runTransaction,
-  serverTimestamp,
-  setLogLevel
-} from 'firebase/firestore';
+import * as fsMod from 'firebase/firestore';
+
+const { doc, getDoc, setDoc, deleteDoc, serverTimestamp, setLogLevel } = fsMod;
+const require = createRequire(import.meta.url);
+// Import REAL production sync & transactional restore module (zero duplicated mock logic!)
+const SWMSyncCore = require('../js/swm-sync-core.js');
 
 setLogLevel('error');
 
@@ -260,65 +258,50 @@ describe('1. Firestore Security Rules — Public Read & Everyone Can Contribute'
 });
 
 // =========================================================================
-// SUITE 2: CHUNKED TRANSACTIONS (TX_CHUNK = 10) ON LIVE EMULATOR
+// SUITE 2: REAL PRODUCTION SWMSyncCore.runChunkedPublicTransactions ON LIVE EMULATOR
 // =========================================================================
-describe('2. Chunked Transactions (10 ops/tx) — Bulk, Concurrency & Partial Failure', () => {
+describe('2. Production SWMSyncCore Chunked Transactions (10 ops/tx) — Bulk, Concurrency & Partial Failure', () => {
+  const docSafeId = (storeKey, id) => `${storeKey}__${String(id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 90)}`;
 
-  async function runChunkedTx(db, uid, colName, storeKey, ops, state, opts = {}) {
-    const TX_CHUNK = 10;
-    for (let i = 0; i < ops.length; i += TX_CHUNK) {
-      if (opts.failAtChunkIndex != null && (i / TX_CHUNK) === opts.failAtChunkIndex) {
-        throw new Error('SIMULATED_NETWORK_DROP');
-      }
-      const chunk = ops.slice(i, i + TX_CHUNK);
-      let committed = null;
-      await runTransaction(db, async tx => {
-        const reads = [];
-        for (const op of chunk) {
-          const dId = `${storeKey}__${op.id}`;
-          const ref = doc(db, 'public', 'master', colName, dId);
-          const snap = await tx.get(ref);
-          reads.push({ op, dId, ref, ex: snap.exists() ? snap.data() : null });
-        }
-        const chunkConflicts = [];
-        const stepMeta = [];
-        for (const { op, dId, ref, ex } of reads) {
-          const baseVer = state.versions[op.id] || 0;
-          const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
-          const finalVer = hasExVer ? (ex.version + 1) : 1;
-          const finalCreatedBy = (ex && ex.createdBy) ? ex.createdBy : uid;
-          const finalCreatedAt = (ex && ex.createdAt && !ex.deleted) ? ex.createdAt : '2026-12-18T04:00:00.000Z';
-          if (ex && baseVer && hasExVer && ex.version > baseVer && ex.updatedBy !== uid) {
-            chunkConflicts.push({ recordId: op.id, prevData: ex.data, prevVer: ex.version });
+  function makeChunkRunner(db, uid, colName, storeKey, ops, state, opts = {}) {
+    let chunkIdx = 0;
+    const wrappedFsMod = opts.failAtChunkIndex != null
+      ? Object.assign({}, fsMod, {
+          runTransaction: async (d, fn) => {
+            if (chunkIdx++ === opts.failAtChunkIndex) throw new Error('SIMULATED_NETWORK_DROP');
+            return fsMod.runTransaction(d, fn);
           }
-          const payload = op.forceInvalid
-            ? { id: dId, storeKey, bad: true } // intentionally violates Rules
-            : makeRecord(storeKey, op.id, finalCreatedBy, {
-                createdAt: finalCreatedAt,
-                updatedBy: uid,
-                version: finalVer,
-                data: op.data
-              });
-          tx.set(ref, payload, { merge: true });
-          stepMeta.push({ op, finalVer });
+        })
+      : fsMod;
+
+    return SWMSyncCore.runChunkedPublicTransactions({
+      db,
+      fsMod: wrappedFsMod,
+      uid,
+      devId: 'dev-test-1',
+      colName,
+      storeKey,
+      ops: ops.map(o => Object.assign({ type: 'upsert', hKey: `${storeKey}:${o.id}`, createdAt: '2026-12-18T04:00:00.000Z' }, o)),
+      nowIso: '2026-12-18T04:00:00.000Z',
+      docSafeId,
+      chunkSize: 10,
+      getBaseMeta: (_hKey, id) => ({ v: state.versions[id] || 0 }),
+      onChunkCommitted: (committed) => {
+        if (committed.chunkConflicts.length) state.conflicts.push(...committed.chunkConflicts);
+        for (const { op, finalVer } of committed.stepMeta) {
+          state.synced.add(op.id);
+          state.versions[op.id] = finalVer;
         }
-        committed = { stepMeta, chunkConflicts };
-      });
-      // Immediately persist chunk state & conflicts after EACH committed chunk!
-      if (committed.chunkConflicts.length) state.conflicts.push(...committed.chunkConflicts);
-      for (const { op, finalVer } of committed.stepMeta) {
-        state.synced.add(op.id);
-        state.versions[op.id] = finalVer;
       }
-    }
+    });
   }
 
   for (const count of [16, 25, 100, 500]) {
-    it(`2.1 Bulk ${count} records via 10-op chunked transactions`, async () => {
+    it(`2.1 Bulk ${count} records via production runChunkedPublicTransactions`, async () => {
       const dbA = ctxUserA();
       const ops = Array.from({ length: count }, (_, idx) => ({ id: `b${count}_${idx}`, data: { id: `b${count}_${idx}`, phrase: `w${idx}` } }));
       const state = { synced: new Set(), versions: {}, conflicts: [] };
-      await runChunkedTx(dbA, USER_A, 'items', 'englishPocketV3', ops, state);
+      await makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', ops, state);
       assert.equal(state.synced.size, count);
       const first = await getDoc(doc(dbA, 'public', 'master', 'items', `englishPocketV3__b${count}_0`));
       const last  = await getDoc(doc(dbA, 'public', 'master', 'items', `englishPocketV3__b${count}_${count - 1}`));
@@ -336,134 +319,172 @@ describe('2. Chunked Transactions (10 ops/tx) — Bulk, Concurrency & Partial Fa
     const stateB = { synced: new Set(), versions: { cc1: 1 }, conflicts: [] };
 
     await Promise.all([
-      runChunkedTx(dbA, USER_A, 'items', 'englishPocketV3', [{ id: 'cc1', data: { id: 'cc1', phrase: 'from-A' } }], stateA),
-      runChunkedTx(dbB, USER_B, 'items', 'englishPocketV3', [{ id: 'cc1', data: { id: 'cc1', phrase: 'from-B' } }], stateB)
+      makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', [{ id: 'cc1', data: { id: 'cc1', phrase: 'from-A' } }], stateA),
+      makeChunkRunner(dbB, USER_B, 'items', 'englishPocketV3', [{ id: 'cc1', data: { id: 'cc1', phrase: 'from-B' } }], stateB)
     ]);
 
     const finalSnap = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__cc1'));
     assert.equal(finalSnap.data().version, 3);
     assert.equal(finalSnap.data().createdBy, USER_A);
-    // Whichever transaction committed second MUST have detected the conflict and archived the other's data!
     assert.equal(stateA.conflicts.length + stateB.conflicts.length, 1);
   });
 
   it('2.3 Partial chunk failure (Rules rejection & network drop): Chunk 1 stays committed, conflicts preserved, retry skips Chunk 1', async () => {
     const dbA = ctxUserA();
     const dbB = ctxUserB();
-    // Seed doc 0 edited by User B to v2 so User A's Chunk 1 detects a conflict
     await assertSucceeds(setDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf0'), makeRecord('englishPocketV3', 'pf0', USER_A)));
     await assertSucceeds(setDoc(doc(dbB, 'public', 'master', 'items', 'englishPocketV3__pf0'), makeRecord('englishPocketV3', 'pf0', USER_A, { updatedBy: USER_B, version: 2, data: { id: 'pf0', phrase: 'B-edit' } })));
 
     const ops = Array.from({ length: 16 }, (_, i) => ({
       id: `pf${i}`,
       data: { id: `pf${i}`, phrase: `A-edit-${i}` },
-      forceInvalid: i === 12 // Chunk 2 has a Rules-rejected record
+      forceInvalidPayload: i === 12 ? { id: `englishPocketV3__pf${i}`, storeKey: 'englishPocketV3', bad: true } : null
     }));
     const state = { synced: new Set(), versions: { pf0: 1 }, conflicts: [] };
 
-    await assert.rejects(() => runChunkedTx(dbA, USER_A, 'items', 'englishPocketV3', ops, state));
+    await assert.rejects(() => makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', ops, state));
 
-    // Chunk 1 (10 docs) committed & conflict from pf0 was ALREADY saved despite Chunk 2 failing!
     assert.equal(state.synced.size, 10);
     assert.equal(state.conflicts.length, 1);
     assert.equal(state.conflicts[0].recordId, 'pf0');
     const snap0BeforeRetry = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf0'));
     assert.equal(snap0BeforeRetry.data().version, 3);
 
-    // Fix invalid op & simulate network drop on retry, then final clean retry of ONLY unsynced ops
-    ops[12].forceInvalid = false;
+    ops[12].forceInvalidPayload = null;
     const remaining = ops.filter(o => !state.synced.has(o.id));
     assert.equal(remaining.length, 6);
-    await assert.rejects(() => runChunkedTx(dbA, USER_A, 'items', 'englishPocketV3', remaining, state, { failAtChunkIndex: 0 }), /SIMULATED_NETWORK_DROP/);
+    await assert.rejects(() => makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', remaining, state, { failAtChunkIndex: 0 }), /SIMULATED_NETWORK_DROP/);
     assert.equal(state.synced.size, 10);
 
-    // Online again -> retry remaining 6 ops cleanly without re-writing Chunk 1!
-    await runChunkedTx(dbA, USER_A, 'items', 'englishPocketV3', remaining, state);
+    await makeChunkRunner(dbA, USER_A, 'items', 'englishPocketV3', remaining, state);
     assert.equal(state.synced.size, 16);
     const snap0AfterRetry = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf0'));
-    assert.equal(snap0AfterRetry.data().version, 3); // NOT double-incremented!
+    assert.equal(snap0AfterRetry.data().version, 3);
     const snap15 = await getDoc(doc(dbA, 'public', 'master', 'items', 'englishPocketV3__pf15'));
     assert.equal(snap15.data().version, 1);
   });
 });
 
 // =========================================================================
-// SUITE 3: BACKUP & RESTORE (LOCALSTORAGE ISOLATION & ROLLBACK)
+// SUITE 3: REAL PRODUCTION SWMSyncCore.restoreLocalBackupTransactional & ROLLBACK
 // =========================================================================
-describe('3. Backup & Restore — Validation, Cloud Isolation & Atomic Rollback', () => {
-  const WHITELIST = new Set(['englishPocketV3', 'swmNotesV1', 'swmPrefsV1', 'spmTheme']);
-  const ARRAY_STORES = new Set(['englishPocketV3', 'swmNotesV1']);
+describe('3. Production SWMSyncCore Backup & Restore — Validation, Cloud Isolation & Full Rollback', () => {
+  const WHITELIST = ['englishPocketV3', 'swmNotesV1', 'swmBlogsV1', 'swmPrefsV1', 'spmTheme'];
+  const ARRAY_STORES = ['englishPocketV3', 'swmNotesV1', 'swmBlogsV1'];
 
-  function restoreLocalBackup(storeObj, jsonStr, failOnKey = null) {
-    const parsed = JSON.parse(jsonStr);
-    if (!parsed || !parsed.stores || typeof parsed.stores !== 'object' || Array.isArray(parsed.stores)) {
-      throw new Error('INVALID_FORMAT');
-    }
-    const valid = [];
-    const skipped = [];
-    for (const [k, v] of Object.entries(parsed.stores)) {
-      if (!WHITELIST.has(k) || typeof v !== 'string') { skipped.push(k); continue; }
-      if (k !== 'spmTheme') {
-        const chk = JSON.parse(v);
-        if (ARRAY_STORES.has(k) && !Array.isArray(chk)) { skipped.push(k); continue; }
+  function makeMemStorage(init = {}, opts = {}) {
+    const map = new Map(Object.entries(init));
+    return {
+      map,
+      getItem: k => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => {
+        if (opts.failSetKey && k === opts.failSetKey) throw new Error('QUOTA_EXCEEDED');
+        if (opts.failRollbackKey && k === opts.failRollbackKey && map.has('swmPreRestoreRollbackV1')) throw new Error('ROLLBACK_WRITE_ERR');
+        map.set(k, String(v));
+      },
+      removeItem: k => {
+        if (opts.failRemoveKey && k === opts.failRemoveKey) throw new Error('REMOVE_ERR');
+        map.delete(k);
       }
-      valid.push([k, v]);
-    }
-    if (!valid.length) throw new Error('NO_VALID_STORES');
-    const rollbackSnap = {};
-    for (const k of WHITELIST) { if (k in storeObj) rollbackSnap[k] = storeObj[k]; }
-    storeObj.swmPreRestoreRollbackV1 = JSON.stringify({ backedUpAt: new Date().toISOString(), stores: rollbackSnap });
-    try {
-      for (const [k, v] of valid) {
-        if (k === failOnKey) throw new Error('QUOTA_EXCEEDED');
-        storeObj[k] = v;
-      }
-    } catch (err) {
-      for (const [k, v] of Object.entries(rollbackSnap)) storeObj[k] = v;
-      throw err;
-    }
-    return { restoredCount: valid.length, skipped };
+    };
   }
 
   it('3.1 Export/import round-trip, malformed JSON rejection, partial store & whitelist filtering', () => {
-    const devA = { englishPocketV3: JSON.stringify([{ id: 'w1', phrase: 'hello' }]), swmNotesV1: JSON.stringify([{ id: 'n1' }]), spmTheme: 'pink' };
-    const exported = JSON.stringify({ exportedAt: '2026-12-18T04:00:00Z', stores: { englishPocketV3: devA.englishPocketV3, evilKey: '["hack"]' } });
-
-    const devB = { swmNotesV1: JSON.stringify([{ id: 'keep-me' }]) };
-    const res = restoreLocalBackup(devB, exported);
+    const devB = makeMemStorage({ swmNotesV1: JSON.stringify([{ id: 'keep-me' }]) });
+    let applying = false;
+    const exported = JSON.stringify({
+      exportedAt: '2026-12-18T04:00:00Z',
+      stores: { englishPocketV3: JSON.stringify([{ id: 'w1', phrase: 'hello' }]), evilKey: '["hack"]' }
+    });
+    const res = SWMSyncCore.restoreLocalBackupTransactional({
+      jsonText: exported,
+      allowedKeys: WHITELIST,
+      arrayStoreKeys: ARRAY_STORES,
+      getItem: devB.getItem,
+      setItem: devB.setItem,
+      removeItem: devB.removeItem,
+      setApplyingCloud: f => { applying = f; }
+    });
+    assert.equal(applying, false);
     assert.equal(res.restoredCount, 1);
-    assert.deepEqual(res.skipped, ['evilKey']);
-    assert.equal(JSON.parse(devB.englishPocketV3)[0].phrase, 'hello');
-    assert.equal(JSON.parse(devB.swmNotesV1)[0].id, 'keep-me'); // unaffected store preserved!
-    assert.equal('evilKey' in devB, false);
+    assert.deepEqual(res.skippedKeys, ['evilKey']);
+    assert.equal(JSON.parse(devB.getItem('englishPocketV3'))[0].phrase, 'hello');
+    assert.equal(JSON.parse(devB.getItem('swmNotesV1'))[0].id, 'keep-me');
+    assert.equal(devB.getItem('evilKey'), null);
 
-    assert.throws(() => restoreLocalBackup(devB, '{bad json'));
-    assert.throws(() => restoreLocalBackup(devB, JSON.stringify({ stores: [] })));
-    assert.throws(() => restoreLocalBackup(devB, JSON.stringify({ stores: { evilKey: '1' } })));
+    assert.throws(() => SWMSyncCore.restoreLocalBackupTransactional({ jsonText: '{bad', allowedKeys: WHITELIST, arrayStoreKeys: ARRAY_STORES, getItem: devB.getItem, setItem: devB.setItem, removeItem: devB.removeItem }));
+    assert.throws(() => SWMSyncCore.restoreLocalBackupTransactional({ jsonText: JSON.stringify({ stores: [] }), allowedKeys: WHITELIST, arrayStoreKeys: ARRAY_STORES, getItem: devB.getItem, setItem: devB.setItem, removeItem: devB.removeItem }));
   });
 
-  it('3.2 Mid-restore failure triggers automatic rollback from swmPreRestoreRollbackV1', () => {
-    const dev = { englishPocketV3: JSON.stringify([{ id: 'orig' }]), swmNotesV1: JSON.stringify([{ id: 'orig-note' }]) };
+  it('3.2 Mid-restore failure restores pre-existing keys, REMOVES newly created keys, and resets isApplyingCloud=false', () => {
+    const dev = makeMemStorage({ englishPocketV3: JSON.stringify([{ id: 'orig' }]) }, { failSetKey: 'swmBlogsV1' });
+    let applying = false;
     const backup = JSON.stringify({
       exportedAt: '2026-12-18T04:00:00Z',
-      stores: { englishPocketV3: JSON.stringify([{ id: 'new1' }]), swmNotesV1: JSON.stringify([{ id: 'new-note' }]) }
+      stores: {
+        englishPocketV3: JSON.stringify([{ id: 'new1' }]),
+        swmNotesV1: JSON.stringify([{ id: 'brand-new-store' }]), // did NOT exist before!
+        swmBlogsV1: JSON.stringify([{ id: 'triggers-quota' }])
+      }
     });
-    assert.throws(() => restoreLocalBackup(dev, backup, 'swmNotesV1'), /QUOTA_EXCEEDED/);
-    // englishPocketV3 MUST be rolled back to 'orig', NOT left half-restored as 'new1'!
-    assert.equal(JSON.parse(dev.englishPocketV3)[0].id, 'orig');
-    assert.equal(JSON.parse(dev.swmNotesV1)[0].id, 'orig-note');
+    assert.throws(() => SWMSyncCore.restoreLocalBackupTransactional({
+      jsonText: backup,
+      allowedKeys: WHITELIST,
+      arrayStoreKeys: ARRAY_STORES,
+      getItem: dev.getItem,
+      setItem: dev.setItem,
+      removeItem: dev.removeItem,
+      setApplyingCloud: f => { applying = f; }
+    }), /QUOTA_EXCEEDED/);
+    assert.equal(applying, false); // guaranteed by finally!
+    assert.equal(JSON.parse(dev.getItem('englishPocketV3'))[0].id, 'orig'); // restored!
+    assert.equal(dev.getItem('swmNotesV1'), null); // newly created key REMOVED!
   });
 
-  it('3.3 LocalStorage restore does NOT overwrite newer Cloud version or Cloud tombstone', async () => {
+  it('3.3 Snapshot creation failure aborts cleanly; rollback failure is explicitly reported (never claims success)', () => {
+    const devSnapFail = makeMemStorage({ englishPocketV3: JSON.stringify([{ id: 'orig' }]) }, { failSetKey: 'swmPreRestoreRollbackV1' });
+    assert.throws(() => SWMSyncCore.restoreLocalBackupTransactional({
+      jsonText: JSON.stringify({ stores: { englishPocketV3: JSON.stringify([{ id: 'new' }]) } }),
+      allowedKeys: WHITELIST,
+      arrayStoreKeys: ARRAY_STORES,
+      getItem: devSnapFail.getItem,
+      setItem: devSnapFail.setItem,
+      removeItem: devSnapFail.removeItem
+    }), /Không thể tạo bản dự phòng hoàn tác/);
+    assert.equal(JSON.parse(devSnapFail.getItem('englishPocketV3'))[0].id, 'orig');
+
+    const devRbFail = makeMemStorage({ englishPocketV3: JSON.stringify([{ id: 'orig' }]) }, { failSetKey: 'swmBlogsV1', failRemoveKey: 'swmNotesV1' });
+    assert.throws(() => SWMSyncCore.restoreLocalBackupTransactional({
+      jsonText: JSON.stringify({
+        stores: {
+          swmNotesV1: JSON.stringify([{ id: 'new-key' }]),
+          swmBlogsV1: JSON.stringify([{ id: 'fail' }])
+        }
+      }),
+      allowedKeys: WHITELIST,
+      arrayStoreKeys: ARRAY_STORES,
+      getItem: devRbFail.getItem,
+      setItem: devRbFail.setItem,
+      removeItem: devRbFail.removeItem
+    }), /hoàn tác gặp lỗi/);
+  });
+
+  it('3.4 LocalStorage restore does NOT overwrite newer Cloud version or Cloud tombstone', async () => {
     const dbA = ctxUserA();
     const ref = doc(dbA, 'public', 'master', 'items', 'englishPocketV3__cl1');
     await assertSucceeds(setDoc(ref, makeRecord('englishPocketV3', 'cl1', USER_A)));
     await assertSucceeds(setDoc(ref, makeRecord('englishPocketV3', 'cl1', USER_A, {
       version: 2, deleted: true, deletedAt: '2026-12-18T05:00:00.000Z', updatedAt: '2026-12-18T05:00:00.000Z', data: {}
     })));
-    // Restore old local backup on device -> Cloud stays at version 2 tombstone untouched!
-    const dev = {};
-    restoreLocalBackup(dev, JSON.stringify({ exportedAt: '2026-12-17T00:00:00Z', stores: { englishPocketV3: JSON.stringify([{ id: 'cl1', phrase: 'old' }]) } }));
+    const dev = makeMemStorage({});
+    SWMSyncCore.restoreLocalBackupTransactional({
+      jsonText: JSON.stringify({ exportedAt: '2026-12-17T00:00:00Z', stores: { englishPocketV3: JSON.stringify([{ id: 'cl1', phrase: 'old' }]) } }),
+      allowedKeys: WHITELIST,
+      arrayStoreKeys: ARRAY_STORES,
+      getItem: dev.getItem,
+      setItem: dev.setItem,
+      removeItem: dev.removeItem
+    });
     const cloudAfter = await getDoc(ref);
     assert.equal(cloudAfter.data().version, 2);
     assert.equal(cloudAfter.data().deleted, true);

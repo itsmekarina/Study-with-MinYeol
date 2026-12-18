@@ -111,6 +111,7 @@
 
   const rawSetItem = Storage.prototype.setItem;
   const rawGetItem = Storage.prototype.getItem;
+  const rawRemoveItem = Storage.prototype.removeItem;
 
   function getDeviceId() {
     let d = rawGetItem.call(localStorage, DEVICE_KEY);
@@ -852,91 +853,47 @@
     setPill(navigator.onLine ? 'syncing' : 'offline');
 
     try {
-      const txConflicts = [];
-      // 100% Atomic Chunked Transactions (10 ops/tx: all tx.get reads BEFORE all tx.set writes!)
-      // Eliminates any getDoc + writeBatch race condition on bulk writes (ops > 15), guarantees strict
-      // version == existing + 1, preserves immutable createdBy, and archives concurrent edits!
-      const TX_CHUNK = 10;
-      for (let i = 0; i < ops.length; i += TX_CHUNK) {
-        const chunk = ops.slice(i, i + TX_CHUNK);
-        let committedMeta = [];
-
-        await m.runTransaction(fbDb, async tx => {
-          const chunkConflicts = [];
-          const stepMeta = [];
-          // Phase 1: ALL reads first (required by Firestore Transaction protocol)
-          const reads = [];
-          for (const op of chunk) {
-            const dId = docSafeId(storeKey, op.id);
-            const ref = m.doc(fbDb, 'public', 'master', colName, dId);
-            const snap = await tx.get(ref);
-            reads.push({ op, dId, ref, ex: snap.exists() ? snap.data() : null });
-          }
-          // Phase 2: ALL writes atomically using the transaction-locked snapshot versions
-          for (const { op, dId, ref, ex } of reads) {
-            const baseMeta = getVersionsMap()[op.hKey] || {};
-            const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
-            const finalVer = hasExVer ? (ex.version + 1) : 1;
-            const finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
-            const finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
-
-            if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
-              chunkConflicts.push({
-                id: 'cf-' + Date.now() + '-' + op.id,
-                storeKey, recordId: op.id,
-                savedAt: nowIso,
-                updatedBy: ex.updatedBy,
-                note: 'Concurrent edit detected during atomic transaction',
-                backupCopy: ex.data
-              });
-            }
-
-            if (op.type === 'delete') {
-              const delAt = op.deletedAt || nowIso;
-              tx.set(ref, {
-                id: dId, storeKey, data: {},
-                createdAt: finalCreatedAt, updatedAt: delAt,
-                createdBy: finalCreatedBy, updatedBy: uid, version: finalVer,
-                deviceId: devId, deleted: true, deletedAt: delAt, serverUpdatedAt: m.serverTimestamp()
-              }, { merge: true });
-            } else {
-              tx.set(ref, {
-                id: dId, storeKey, data: op.data,
-                createdAt: finalCreatedAt,
-                updatedAt: String(op.data.updatedAt || nowIso),
-                createdBy: finalCreatedBy, updatedBy: uid, version: finalVer,
-                deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
-              }, { merge: true });
-            }
-            stepMeta.push({ op, finalVer, finalCreatedBy, finalCreatedAt });
-          }
-          committedMeta = { stepMeta, chunkConflicts };
-        });
-
-        if (committedMeta.chunkConflicts && committedMeta.chunkConflicts.length) {
-          txConflicts.push(...committedMeta.chunkConflicts);
-          // Persist chunk conflicts IMMEDIATELY after each committed chunk so a failure in a later chunk NEVER loses them!
-          const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
-          rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(committedMeta.chunkConflicts.concat(prevC).slice(0, 50)));
-        }
-        const sh = getSyncedHashes();
-        for (const { op, finalVer, finalCreatedBy, finalCreatedAt } of (committedMeta.stepMeta || [])) {
-          if (op.type === 'delete') {
-            delete lastRecordHash[op.hKey];
-            delete sh[op.hKey];
-            clearKnownCreatedAt(storeKey, op.id);
-            removePendingDelete(storeKey, op.id);
-            recordLocalTombstone(storeKey, op.id, op.deletedAt || nowIso);
-          } else {
-            lastRecordHash[op.hKey] = op.json;
-            sh[op.hKey] = op.hash;
-            removePendingDelete(storeKey, op.id);
-            setKnownCreatedAt(storeKey, op.id, finalCreatedAt);
-          }
-          setRecordMeta(op.hKey, { v: finalVer, createdBy: finalCreatedBy });
-        }
-        saveSyncedHashes(sh);
+      const core = window.SWMSyncCore;
+      if (!core || typeof core.runChunkedPublicTransactions !== 'function') {
+        throw new Error('Thiếu module SWMSyncCore.');
       }
+      const { conflicts: txConflicts } = await core.runChunkedPublicTransactions({
+        db: fbDb,
+        fsMod: m,
+        uid,
+        devId,
+        colName,
+        storeKey,
+        ops,
+        nowIso,
+        docSafeId,
+        chunkSize: 10,
+        getBaseMeta: (hKey) => getVersionsMap()[hKey] || {},
+        onChunkCommitted: (committedMeta) => {
+          if (committedMeta.chunkConflicts && committedMeta.chunkConflicts.length) {
+            // Persist chunk conflicts IMMEDIATELY after each committed chunk so a failure in a later chunk NEVER loses them!
+            const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
+            rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(committedMeta.chunkConflicts.concat(prevC).slice(0, 50)));
+          }
+          const sh = getSyncedHashes();
+          for (const { op, finalVer, finalCreatedBy, finalCreatedAt } of (committedMeta.stepMeta || [])) {
+            if (op.type === 'delete') {
+              delete lastRecordHash[op.hKey];
+              delete sh[op.hKey];
+              clearKnownCreatedAt(storeKey, op.id);
+              removePendingDelete(storeKey, op.id);
+              recordLocalTombstone(storeKey, op.id, op.deletedAt || nowIso);
+            } else {
+              lastRecordHash[op.hKey] = op.json;
+              sh[op.hKey] = op.hash;
+              removePendingDelete(storeKey, op.id);
+              setKnownCreatedAt(storeKey, op.id, finalCreatedAt);
+            }
+            setRecordMeta(op.hKey, { v: finalVer, createdBy: finalCreatedBy });
+          }
+          saveSyncedHashes(sh);
+        }
+      });
       if (txConflicts.length) {
         if (window.SWM && SWM.toast) {
           SWM.toast(`⚠️ Phát hiện ${txConflicts.length} xung đột sửa đồng thời — bản trước đã được sao lưu trong Tài khoản.`, 'err');
@@ -1461,44 +1418,25 @@
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
-        const parsed = JSON.parse(await file.text());
-        if (!parsed || !parsed.stores || typeof parsed.stores !== 'object' || Array.isArray(parsed.stores)) {
+        const text = await file.text();
+        const preview = safeParse(text, null);
+        if (!preview || !preview.stores || typeof preview.stores !== 'object' || Array.isArray(preview.stores)) {
           throw new Error('File JSON không đúng định dạng sao lưu StudywithMinYeol.');
         }
-        const allowedKeys = new Set(ALL_ARRAY_KEYS.concat(ALL_META_KEYS));
-        const skippedKeys = [];
-        const validEntries = [];
-        Object.entries(parsed.stores).forEach(([k, v]) => {
-          if (!allowedKeys.has(k) || typeof v !== 'string') { skippedKeys.push(k); return; }
-          if (k !== 'spmTheme') {
-            const check = safeParse(v, null);
-            if (check === null) { skippedKeys.push(k); return; }
-            if (ARRAY_STORE_COLLECTION[k] && !Array.isArray(check)) { skippedKeys.push(k); return; }
-          }
-          validEntries.push([k, v]);
-        });
-        if (!validEntries.length) throw new Error('Không tìm thấy kho dữ liệu hợp lệ trong file backup.');
-        if (!confirm(`Khôi phục ${validEntries.length} kho vào LocalStorage (từ bản sao lưu ${parsed.exportedAt || 'không rõ'})?${skippedKeys.length ? `\n(Bỏ qua ${skippedKeys.length} khóa không hợp lệ/ngoài whitelist.)` : ''}\n\nLưu ý: Thao tác này CHỈ khôi phục LocalStorage cục bộ — KHÔNG tự ghi đè dữ liệu Cloud mới hơn.`)) return;
-
-        // Safety rollback snapshot before modifying localStorage
-        const rollbackSnap = {};
-        ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
-          const raw = rawGetItem.call(localStorage, k);
-          if (raw != null) rollbackSnap[k] = raw;
-        });
-        rawSetItem.call(localStorage, 'swmPreRestoreRollbackV1', JSON.stringify({ backedUpAt: new Date().toISOString(), stores: rollbackSnap }));
-
-        isApplyingCloud = true;
-        try {
-          validEntries.forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
-        } catch (writeErr) {
-          // Automatic atomic rollback if restore fails mid-way (e.g. quota exceeded)
-          Object.entries(rollbackSnap).forEach(([k, v]) => { try { rawSetItem.call(localStorage, k, v); } catch (_) {} });
-          isApplyingCloud = false;
-          throw new Error('Ghi LocalStorage thất bại giữa chừng — đã tự động hoàn tác về trạng thái trước đó: ' + writeErr.message);
+        if (!confirm(`Khôi phục bản sao lưu (${preview.exportedAt || 'không rõ'}) vào LocalStorage?\n\nLưu ý: Thao tác này CHỈ khôi phục LocalStorage cục bộ — KHÔNG tự ghi đè dữ liệu Cloud mới hơn.`)) {
+          e.target.value = '';
+          return;
         }
-        isApplyingCloud = false;
-        SWM.toast(`Đã khôi phục ${validEntries.length} kho vào LocalStorage (Cloud không bị ghi đè) — đang tải lại trang ♡`, 'ok');
+        const res = window.SWMSyncCore.restoreLocalBackupTransactional({
+          jsonText: text,
+          allowedKeys: ALL_ARRAY_KEYS.concat(ALL_META_KEYS),
+          arrayStoreKeys: ALL_ARRAY_KEYS,
+          getItem: k => rawGetItem.call(localStorage, k),
+          setItem: (k, v) => rawSetItem.call(localStorage, k, v),
+          removeItem: k => rawRemoveItem.call(localStorage, k),
+          setApplyingCloud: flag => { isApplyingCloud = !!flag; }
+        });
+        SWM.toast(`Đã khôi phục ${res.restoredCount} kho vào LocalStorage (Cloud không bị ghi đè) — đang tải lại trang ♡`, 'ok');
         setTimeout(() => location.reload(), 600);
       } catch (err) {
         SWM.toast('Lỗi khôi phục backup: ' + err.message, 'err');
@@ -1508,14 +1446,22 @@
 
     const rbBtn = adminDlg.querySelector('#fbRollbackRestore');
     if (rbBtn) rbBtn.onclick = () => {
-      const rb = safeParse(rawGetItem.call(localStorage, 'swmPreRestoreRollbackV1'), null);
-      if (!rb || !rb.stores) return SWM.toast('Không tìm thấy bản hoàn tác.', 'err');
-      if (!confirm(`Hoàn tác LocalStorage về trạng thái trước lần khôi phục JSON lúc ${rb.backedUpAt}?`)) return;
-      isApplyingCloud = true;
-      Object.entries(rb.stores).forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
-      isApplyingCloud = false;
-      SWM.toast('Đã hoàn tác LocalStorage về trạng thái trước đó — đang tải lại trang ♡', 'ok');
-      setTimeout(() => location.reload(), 600);
+      try {
+        const rb = safeParse(rawGetItem.call(localStorage, 'swmPreRestoreRollbackV1'), null);
+        if (!rb || !rb.stores) return SWM.toast('Không tìm thấy bản hoàn tác.', 'err');
+        if (!confirm(`Hoàn tác LocalStorage về trạng thái trước lần khôi phục JSON lúc ${rb.backedUpAt}?`)) return;
+        window.SWMSyncCore.rollbackFromSavedSnapshot({
+          allowedKeys: ALL_ARRAY_KEYS.concat(ALL_META_KEYS),
+          getItem: k => rawGetItem.call(localStorage, k),
+          setItem: (k, v) => rawSetItem.call(localStorage, k, v),
+          removeItem: k => rawRemoveItem.call(localStorage, k),
+          setApplyingCloud: flag => { isApplyingCloud = !!flag; }
+        });
+        SWM.toast('Đã hoàn tác LocalStorage về trạng thái trước đó — đang tải lại trang ♡', 'ok');
+        setTimeout(() => location.reload(), 600);
+      } catch (err) {
+        SWM.toast('Lỗi hoàn tác: ' + err.message, 'err');
+      }
     };
 
     const bakBtn = adminDlg.querySelector('#fbRestorePreBak');
