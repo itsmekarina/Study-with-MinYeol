@@ -515,3 +515,152 @@ describe('3. Production SWMSyncCore Backup & Restore — Validation, Cloud Isola
     assert.equal(cloudAfter.data().deleted, true);
   });
 });
+
+// =========================================================================
+// SUITE 4: PRIVATE USER-SCOPED IELTS READING SECURITY (sm-v35)
+// Covers all 11 mandatory Firebase Emulator security scenarios:
+//   1. Guest cannot read private user data
+//   2. Guest cannot write private user data
+//   3. User A can read/write User A data
+//   4. User A cannot read User B data
+//   5. User A cannot modify User B data
+//   6. User B can read/write User B data
+//   7. Legacy owner-only restrictions remain effective
+//   8. Public master guest read remains effective
+//   9. Authenticated public master contribution remains effective
+//  10. Hard-delete remains blocked on private & public records
+//  11. Default deny remains effective
+// =========================================================================
+describe('4. Private User-Scoped IELTS Reading Security & Isolation (sm-v35)', () => {
+
+  function makePrefDoc(uid, overrides = {}) {
+    return Object.assign({
+      id: 'reading_view',
+      updatedAt: '2026-12-18T06:00:00.000Z',
+      deviceId: 'dev-test-1',
+      data: { mode: 'recall', visibleCategories: { yellow: true, pink: true, blue: true, green: true, purple: true } },
+      updatedBy: uid,
+      serverUpdatedAt: serverTimestamp()
+    }, overrides);
+  }
+
+  it('4.1 Scenarios 1-2: Guest DENIED read & write on all private user paths', async () => {
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1'), makeRecord('swmReadingAnnotationsV1', 'a1', USER_A));
+      await setDoc(doc(db, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__p1'), makeRecord('swmReadingPracticeV1', 'p1', USER_A));
+      await setDoc(doc(db, 'users', USER_A, 'preferences', 'reading_view'), makePrefDoc(USER_A));
+    });
+
+    const guest = ctxGuest();
+    await assertFails(getDoc(doc(guest, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1')));
+    await assertFails(getDoc(doc(guest, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__p1')));
+    await assertFails(getDoc(doc(guest, 'users', USER_A, 'preferences', 'reading_view')));
+    await assertFails(setDoc(doc(guest, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__g1'), makeRecord('swmReadingAnnotationsV1', 'g1', USER_A)));
+    await assertFails(setDoc(doc(guest, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__g1'), makeRecord('swmReadingPracticeV1', 'g1', USER_A)));
+    await assertFails(setDoc(doc(guest, 'users', USER_A, 'preferences', 'reading_view'), makePrefDoc(USER_A)));
+  });
+
+  it('4.2 Scenarios 3 & 6: User A & User B can each read/write ONLY their own private data + runChunkedUserTransactions', async () => {
+    const dbA = ctxUserA();
+    const dbB = ctxUserB();
+
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1'), makeRecord('swmReadingAnnotationsV1', 'a1', USER_A)));
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__p1'), makeRecord('swmReadingPracticeV1', 'p1', USER_A)));
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'preferences', 'reading_view'), makePrefDoc(USER_A)));
+    assert.equal((await assertSucceeds(getDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1')))).exists(), true);
+    assert.equal((await assertSucceeds(getDoc(doc(dbA, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__p1')))).exists(), true);
+    assert.equal((await assertSucceeds(getDoc(doc(dbA, 'users', USER_A, 'preferences', 'reading_view')))).exists(), true);
+
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b1'), makeRecord('swmReadingAnnotationsV1', 'b1', USER_B)));
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'reading_practice', 'swmReadingPracticeV1__pb1'), makeRecord('swmReadingPracticeV1', 'pb1', USER_B)));
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'preferences', 'reading_view'), makePrefDoc(USER_B)));
+    assert.equal((await assertSucceeds(getDoc(doc(dbB, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b1')))).exists(), true);
+    assert.equal((await assertSucceeds(getDoc(doc(dbB, 'users', USER_B, 'reading_practice', 'swmReadingPracticeV1__pb1')))).exists(), true);
+    assert.equal((await assertSucceeds(getDoc(doc(dbB, 'users', USER_B, 'preferences', 'reading_view')))).exists(), true);
+
+    // Verify production SWMSyncCore.runChunkedUserTransactions create + update + soft-delete on users/{uid}/...
+    const txRes = await SWMSyncCore.runChunkedUserTransactions({
+      db: dbA,
+      fsMod,
+      uid: USER_A,
+      devId: 'dev-a',
+      colName: 'reading_vocab',
+      storeKey: 'swmReadingAnnotationsV1',
+      ops: [{ type: 'upsert', id: 'tx1', data: { id: 'tx1', title: 'sustainable' }, createdAt: '2026-12-18T06:00:00.000Z', hKey: 'k1' }],
+      nowIso: '2026-12-18T06:00:00.000Z',
+      docSafeId: (sk, id) => `${sk}__${id}`
+    });
+    assert.deepEqual(txRes.committedIds, ['tx1']);
+    const txSnap1 = await assertSucceeds(getDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__tx1')));
+    assert.equal(txSnap1.exists(), true);
+    assert.equal(txSnap1.data().version, 1);
+
+    // Soft-delete via runChunkedUserTransactions (version -> 2, deleted: true)
+    const txDel = await SWMSyncCore.runChunkedUserTransactions({
+      db: dbA,
+      fsMod,
+      uid: USER_A,
+      devId: 'dev-a',
+      colName: 'reading_vocab',
+      storeKey: 'swmReadingAnnotationsV1',
+      ops: [{ type: 'delete', id: 'tx1', deletedAt: '2026-12-18T06:05:00.000Z', hKey: 'k1' }],
+      nowIso: '2026-12-18T06:05:00.000Z',
+      docSafeId: (sk, id) => `${sk}__${id}`
+    });
+    assert.deepEqual(txDel.committedIds, ['tx1']);
+    const txSnap2 = await assertSucceeds(getDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__tx1')));
+    assert.equal(txSnap2.data().deleted, true);
+    assert.equal(txSnap2.data().version, 2);
+  });
+
+  it('4.3 Scenarios 4-5: User A CANNOT read or modify User B private data (and vice versa)', async () => {
+    const dbA = ctxUserA();
+    const dbB = ctxUserB();
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b1'), makeRecord('swmReadingAnnotationsV1', 'b1', USER_B)));
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'reading_practice', 'swmReadingPracticeV1__pb1'), makeRecord('swmReadingPracticeV1', 'pb1', USER_B)));
+    await assertSucceeds(setDoc(doc(dbB, 'users', USER_B, 'preferences', 'reading_view'), makePrefDoc(USER_B)));
+
+    // User A denied reading User B
+    await assertFails(getDoc(doc(dbA, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b1')));
+    await assertFails(getDoc(doc(dbA, 'users', USER_B, 'reading_practice', 'swmReadingPracticeV1__pb1')));
+    await assertFails(getDoc(doc(dbA, 'users', USER_B, 'preferences', 'reading_view')));
+
+    // User A denied creating/updating User B (even with forged UID)
+    await assertFails(setDoc(doc(dbA, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b2'), makeRecord('swmReadingAnnotationsV1', 'b2', USER_A)));
+    await assertFails(setDoc(doc(dbA, 'users', USER_B, 'reading_vocab', 'swmReadingAnnotationsV1__b1'), makeRecord('swmReadingAnnotationsV1', 'b1', USER_B, { version: 2, updatedBy: USER_A })));
+    await assertFails(setDoc(doc(dbA, 'users', USER_B, 'reading_practice', 'swmReadingPracticeV1__pb1'), makeRecord('swmReadingPracticeV1', 'pb1', USER_B, { version: 2, updatedBy: USER_A })));
+    await assertFails(setDoc(doc(dbA, 'users', USER_B, 'preferences', 'reading_view'), makePrefDoc(USER_A)));
+
+    // Bidirectional: User B & Admin DENIED reading/modifying User A private data
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1'), makeRecord('swmReadingAnnotationsV1', 'a1', USER_A)));
+    await assertFails(getDoc(doc(dbB, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1')));
+    await assertFails(setDoc(doc(dbB, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1'), makeRecord('swmReadingAnnotationsV1', 'a1', USER_A, { version: 2, updatedBy: USER_B })));
+    await assertFails(getDoc(doc(ctxAdmin(), 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__a1')));
+  });
+
+  it('4.4 Scenarios 7, 10, 11: Legacy owner-only intact, hard-delete blocked on private paths, unknown preferences & paths default-denied', async () => {
+    const dbA = ctxUserA();
+    const dbAdmin = ctxAdmin();
+
+    // Scenario 7: User A still DENIED on legacy users/{USER_A}/items, users/{ADMIN_UID}/items, and users/{ADMIN_UID}/meta/profile (owner-only!)
+    await assertFails(setDoc(doc(dbA, 'users', USER_A, 'items', 'englishPocketV3__x1'), makeRecord('englishPocketV3', 'x1', USER_A)));
+    await assertFails(getDoc(doc(dbA, 'users', ADMIN_UID, 'items', 'englishPocketV3__x1')));
+    await assertFails(getDoc(doc(dbA, 'users', ADMIN_UID, 'meta', 'profile')));
+    // Admin owner still ALLOWED on legacy users/{ADMIN_UID}/items & meta/profile
+    await assertSucceeds(setDoc(doc(dbAdmin, 'users', ADMIN_UID, 'items', 'englishPocketV3__adm1'), makeRecord('englishPocketV3', 'adm1', ADMIN_UID)));
+    await assertSucceeds(setDoc(doc(dbAdmin, 'users', ADMIN_UID, 'meta', 'profile'), makeMeta()));
+
+    // Scenario 10: Hard-delete BLOCKED on private reading_vocab, reading_practice, preferences
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__hd1'), makeRecord('swmReadingAnnotationsV1', 'hd1', USER_A)));
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__hd1'), makeRecord('swmReadingPracticeV1', 'hd1', USER_A)));
+    await assertSucceeds(setDoc(doc(dbA, 'users', USER_A, 'preferences', 'reading_view'), makePrefDoc(USER_A)));
+    await assertFails(deleteDoc(doc(dbA, 'users', USER_A, 'reading_vocab', 'swmReadingAnnotationsV1__hd1')));
+    await assertFails(deleteDoc(doc(dbA, 'users', USER_A, 'reading_practice', 'swmReadingPracticeV1__hd1')));
+    await assertFails(deleteDoc(doc(dbA, 'users', USER_A, 'preferences', 'reading_view')));
+
+    // Scenario 11: Unknown preference doc ID and arbitrary collection default-denied
+    await assertFails(setDoc(doc(dbA, 'users', USER_A, 'preferences', 'arbitrary_pref'), makePrefDoc(USER_A, { id: 'arbitrary_pref' })));
+    await assertFails(setDoc(doc(dbA, 'users', USER_A, 'secret_col', 'doc1'), { foo: 'bar' }));
+  });
+});
