@@ -28,9 +28,9 @@ rules_version = '2';
 //      - deleted: bool (required) - tombstone flag
 //      - deletedAt: string | null (required; null when deleted == false, string 1..64 when deleted == true)
 //      - serverUpdatedAt: timestamp (optional; must equal request.time when set)
-//      - createdBy: string (optional, immutable once set, must equal request.auth.uid, length 1..128)
-//      - updatedBy: string (optional, must equal request.auth.uid, length 1..128)
-//      - version: int (optional, >= 1, monotonic non-decreasing on update)
+//      - createdBy: string (required on public/master, optional on legacy users/{uid}; immutable once set, must equal request.auth.uid on create/backfill, length 1..128)
+//      - updatedBy: string (required on public/master, optional on legacy users/{uid}; must equal request.auth.uid, length 1..128)
+//      - version: int (required on public/master, optional on legacy users/{uid}; == 1 on create/backfill, strictly existing + 1 on update)
 //
 // 2. Meta Documents: {scope}/meta/{metaId}
 //    Allowed Document IDs: 'profile', 'maps'
@@ -176,34 +176,34 @@ service cloud.firestore {
              (!('version' in data) || (data.version is int && data.version >= 1));
     }
 
-    // Validate optional contributor attribution & version on create
+    // Enforce strict contributor attribution & initial version on public/master create
     function isValidContributorCreate(data) {
-      return (!('createdBy' in data) ||
-              (isBoundedString(data.createdBy, 1, 128) && data.createdBy == request.auth.uid)) &&
-             (!('updatedBy' in data) ||
-              (isBoundedString(data.updatedBy, 1, 128) && data.updatedBy == request.auth.uid)) &&
-             (!('version' in data) ||
-              (data.version is int && data.version >= 1));
+      return hasRequiredFields(data, ['createdBy', 'updatedBy', 'version']) &&
+             isBoundedString(data.createdBy, 1, 128) &&
+             data.createdBy == request.auth.uid &&
+             isBoundedString(data.updatedBy, 1, 128) &&
+             data.updatedBy == request.auth.uid &&
+             data.version is int &&
+             data.version == 1;
     }
 
-    // Validate optional contributor attribution & monotonic version on update
+    // Enforce strict contributor attribution & +1 version increment on public/master update
     function isValidContributorUpdate(newData, existingData) {
-      return (!('updatedBy' in newData) ||
-              (isBoundedString(newData.updatedBy, 1, 128) && newData.updatedBy == request.auth.uid)) &&
+      return hasRequiredFields(newData, ['createdBy', 'updatedBy', 'version']) &&
+             isBoundedString(newData.updatedBy, 1, 128) &&
+             newData.updatedBy == request.auth.uid &&
+             isBoundedString(newData.createdBy, 1, 128) &&
              (
-               ('createdBy' in existingData &&
-                'createdBy' in newData &&
-                newData.createdBy == existingData.createdBy) ||
-               (!('createdBy' in existingData) &&
-                (!('createdBy' in newData) ||
-                 (isBoundedString(newData.createdBy, 1, 128) && newData.createdBy == request.auth.uid)))
+               ('createdBy' in existingData && newData.createdBy == existingData.createdBy) ||
+               (!('createdBy' in existingData) && newData.createdBy == request.auth.uid)
              ) &&
-             (!('version' in newData) ||
-              (newData.version is int &&
-               newData.version >= 1 &&
-               (!('version' in existingData) ||
-                !(existingData.version is int) ||
-                newData.version >= existingData.version)));
+             newData.version is int &&
+             (
+               ('version' in existingData &&
+                existingData.version is int &&
+                newData.version == existingData.version + 1) ||
+               (!('version' in existingData) && newData.version == 1)
+             );
     }
 
     function isImmutableRecordFieldsPreserved(newData, existingData) {

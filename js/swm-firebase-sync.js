@@ -866,13 +866,13 @@
           await m.runTransaction(fbDb, async tx => {
             const snap = await tx.get(ref);
             const ex = snap.exists() ? snap.data() : null;
-            const exVer = ex ? (Number(ex.version) || 1) : 0;
-            finalVer = exVer + 1;
+            const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
+            finalVer = hasExVer ? (ex.version + 1) : 1;
             finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
             finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
 
             // Detect concurrent edit by another contributor and archive previous cloud copy into conflict history!
-            if (ex && baseMeta.v && exVer > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
+            if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
               txConflicts.push({
                 id: 'cf-' + Date.now() + '-' + op.id,
                 storeKey, recordId: op.id,
@@ -919,26 +919,36 @@
           saveSyncedHashes(sh);
         }
       } else {
+        // Bulk diff (> 15 ops): fetch current server version/createdBy per doc so strict Rules (version == existing + 1, createdBy immutable) ALWAYS pass!
         for (let i = 0; i < ops.length; i += 350) {
           const chunk = ops.slice(i, i + 350);
-          const batch = m.writeBatch(fbDb);
-          chunk.forEach(op => {
+          const resolvedMeta = await Promise.all(chunk.map(async op => {
             const dId = docSafeId(storeKey, op.id);
             const ref = m.doc(fbDb, 'public', 'master', colName, dId);
-            const baseMeta = getVersionsMap()[op.hKey] || {};
-            const nextVer = (baseMeta.v || 0) + 1;
-            const cBy = baseMeta.createdBy || uid;
+            let ex = null;
+            try {
+              const snap = await m.getDoc(ref);
+              if (snap.exists()) ex = snap.data();
+            } catch (_) {}
+            const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
+            const nextVer = hasExVer ? (ex.version + 1) : 1;
+            const cBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
+            const cAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
+            return { op, dId, ref, nextVer, cBy, cAt };
+          }));
+          const batch = m.writeBatch(fbDb);
+          resolvedMeta.forEach(({ op, dId, ref, nextVer, cBy, cAt }) => {
             if (op.type === 'delete') {
               const delAt = op.deletedAt || nowIso;
               batch.set(ref, {
-                id: dId, storeKey, data: {}, createdAt: delAt, updatedAt: delAt,
+                id: dId, storeKey, data: {}, createdAt: cAt, updatedAt: delAt,
                 createdBy: cBy, updatedBy: uid, version: nextVer,
                 deviceId: devId, deleted: true, deletedAt: delAt, serverUpdatedAt: m.serverTimestamp()
               }, { merge: true });
             } else {
               batch.set(ref, {
                 id: dId, storeKey, data: op.data,
-                createdAt: op.createdAt,
+                createdAt: cAt,
                 updatedAt: String(op.data.updatedAt || nowIso),
                 createdBy: cBy, updatedBy: uid, version: nextVer,
                 deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
@@ -947,10 +957,7 @@
           });
           await batch.commit();
           const sh = getSyncedHashes();
-          chunk.forEach(op => {
-            const baseMeta = getVersionsMap()[op.hKey] || {};
-            const nextVer = (baseMeta.v || 0) + 1;
-            const cBy = baseMeta.createdBy || uid;
+          resolvedMeta.forEach(({ op, nextVer, cBy, cAt }) => {
             if (op.type === 'delete') {
               delete lastRecordHash[op.hKey];
               delete sh[op.hKey];
@@ -961,7 +968,7 @@
               lastRecordHash[op.hKey] = op.json;
               sh[op.hKey] = op.hash;
               removePendingDelete(storeKey, op.id);
-              setKnownCreatedAt(storeKey, op.id, op.createdAt);
+              setKnownCreatedAt(storeKey, op.id, cAt);
             }
             setRecordMeta(op.hKey, { v: nextVer, createdBy: cBy });
           });
@@ -971,6 +978,9 @@
       if (txConflicts.length) {
         const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
         rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(txConflicts.concat(prevC).slice(0, 50)));
+        if (window.SWM && SWM.toast) {
+          SWM.toast(`⚠️ Phát hiện ${txConflicts.length} xung đột sửa đồng thời — bản trước đã được sao lưu trong Tài khoản.`, 'err');
+        }
       }
       clearStorePending(storeKey);
       retryAttempt = 0;
@@ -1163,9 +1173,17 @@
           const ex = pubMap.get(dId);
           const same = ex && JSON.stringify(ex.data || {}) === JSON.stringify(docData.data || {}) && !!ex.deleted === !!docData.deleted && ex.updatedAt === docData.updatedAt;
           if (!same) {
-            const nextVer = ex ? ((Number(ex.version) || 1) + 1) : (Number(docData.version) || 1);
-            const cBy = (ex && ex.createdBy) ? ex.createdBy : (docData.createdBy || uid);
-            toWrite.push(Object.assign({}, docData, { createdBy: cBy, updatedBy: uid, version: nextVer }));
+            if (!ex) {
+              // CREATE on public/master: strict Rules require createdBy == uid, updatedBy == uid, version == 1
+              toWrite.push(Object.assign({}, docData, { createdBy: uid, updatedBy: uid, version: 1 }));
+            } else {
+              // UPDATE on public/master: strict Rules require createdBy immutable (or uid if legacy), updatedBy == uid, version == existing + 1 (or 1 if legacy)
+              const hasExVer = typeof ex.version === 'number' && ex.version >= 1;
+              const nextVer = hasExVer ? (ex.version + 1) : 1;
+              const cBy = ex.createdBy ? String(ex.createdBy) : uid;
+              const cAt = (isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : docData.createdAt;
+              toWrite.push(Object.assign({}, docData, { createdAt: cAt, createdBy: cBy, updatedBy: uid, version: nextVer }));
+            }
           }
         });
         mergedByCol[colName] = { before: pubMap.size, totalAfter: merged.size, toWrite };
