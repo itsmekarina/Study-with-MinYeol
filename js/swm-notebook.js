@@ -228,6 +228,10 @@
   }
 
   function openQuickAddModal(defaultType = 'ideas', editNote = null) {
+    if (window.SWMFirebase && SWMFirebase.canContribute && !SWMFirebase.canContribute()) {
+      SWMFirebase.requireLoginForContribute();
+      return;
+    }
     let curType = editNote ? editNote.type : defaultType;
     if (curType === 'dictation') {
       if (window.SWMDictation) SWMDictation.openNew();

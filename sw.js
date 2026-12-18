@@ -1,5 +1,5 @@
 /* StudywithMinYeol PWA Service Worker — Safe Static Shell Cache & Versioned Updates */
-const SWM_CACHE = 'sm-v33';
+const SWM_CACHE = 'sm-v34';
 const APP_SHELL = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ const APP_SHELL = [
   './js/swm-ielts-tracker.js',
   './js/swm-journal-analytics.js',
   './js/swm-firebase-config.js',
+  './js/swm-sync-core.js',
   './js/swm-firebase-sync.js',
   './js/swm-pwa.js'
 ];
