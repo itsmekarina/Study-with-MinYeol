@@ -257,7 +257,10 @@ service cloud.firestore {
                          isValidContributorUpdate(request.resource.data, resource.data) &&
                          isValidServerTimestampUpdate(request.resource.data, resource.data);
 
-        allow delete: if isAllowedRecordCollectionName(collectionName) && isAuthenticated();
+        // Hard-delete is forbidden on shared learning records; deletion uses
+        // audited soft-delete tombstones (UPDATE setting deleted: true,
+        // deletedAt, updatedBy == request.auth.uid, and version == existing + 1).
+        allow delete: if false;
       }
 
       // 2. Meta Documents ('profile' and 'maps')

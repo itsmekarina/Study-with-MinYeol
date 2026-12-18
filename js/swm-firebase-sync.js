@@ -915,6 +915,9 @@
 
         if (committedMeta.chunkConflicts && committedMeta.chunkConflicts.length) {
           txConflicts.push(...committedMeta.chunkConflicts);
+          // Persist chunk conflicts IMMEDIATELY after each committed chunk so a failure in a later chunk NEVER loses them!
+          const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
+          rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(committedMeta.chunkConflicts.concat(prevC).slice(0, 50)));
         }
         const sh = getSyncedHashes();
         for (const { op, finalVer, finalCreatedBy, finalCreatedAt } of (committedMeta.stepMeta || [])) {
@@ -935,8 +938,6 @@
         saveSyncedHashes(sh);
       }
       if (txConflicts.length) {
-        const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
-        rawSetItem.call(localStorage, CONFLICT_KEY, JSON.stringify(txConflicts.concat(prevC).slice(0, 50)));
         if (window.SWM && SWM.toast) {
           SWM.toast(`⚠️ Phát hiện ${txConflicts.length} xung đột sửa đồng thời — bản trước đã được sao lưu trong Tài khoản.`, 'err');
         }
@@ -1321,8 +1322,9 @@
         <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
           <button type="button" class="secondary" id="admExportJson">📥 Sao lưu JSON</button>
           <label class="secondary" style="padding:7px 12px;border:1px solid var(--swm-border);border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:4px">
-            📤 Khôi phục JSON<input id="admImportJsonInput" type="file" accept=".json,application/json" hidden>
+            📤 Khôi phục Local JSON<input id="admImportJsonInput" type="file" accept=".json,application/json" hidden>
           </label>
+          ${rawGetItem.call(localStorage, 'swmPreRestoreRollbackV1') ? '<button type="button" class="secondary" id="fbRollbackRestore">↩️ Hoàn tác khôi phục JSON</button>' : ''}
           ${preBak && preBak.stores ? '<button type="button" class="secondary" id="fbRestorePreBak">♻️ Khôi phục backup trước Migration</button>' : ''}
         </div>
 
@@ -1460,29 +1462,60 @@
       if (!file) return;
       try {
         const parsed = JSON.parse(await file.text());
-        if (!parsed || !parsed.stores || typeof parsed.stores !== 'object') {
+        if (!parsed || !parsed.stores || typeof parsed.stores !== 'object' || Array.isArray(parsed.stores)) {
           throw new Error('File JSON không đúng định dạng sao lưu StudywithMinYeol.');
         }
         const allowedKeys = new Set(ALL_ARRAY_KEYS.concat(ALL_META_KEYS));
-        const validEntries = Object.entries(parsed.stores).filter(([k, v]) => allowedKeys.has(k) && typeof v === 'string');
+        const skippedKeys = [];
+        const validEntries = [];
+        Object.entries(parsed.stores).forEach(([k, v]) => {
+          if (!allowedKeys.has(k) || typeof v !== 'string') { skippedKeys.push(k); return; }
+          if (k !== 'spmTheme') {
+            const check = safeParse(v, null);
+            if (check === null) { skippedKeys.push(k); return; }
+            if (ARRAY_STORE_COLLECTION[k] && !Array.isArray(check)) { skippedKeys.push(k); return; }
+          }
+          validEntries.push([k, v]);
+        });
         if (!validEntries.length) throw new Error('Không tìm thấy kho dữ liệu hợp lệ trong file backup.');
-        if (!confirm(`Khôi phục ${validEntries.length} kho dữ liệu từ bản sao lưu lúc ${parsed.exportedAt || 'không rõ'}?\n(Hệ thống sẽ tự lưu bản dự phòng trước khi khôi phục.)`)) return;
-        // Safety rollback snapshot before overwriting localStorage
+        if (!confirm(`Khôi phục ${validEntries.length} kho vào LocalStorage (từ bản sao lưu ${parsed.exportedAt || 'không rõ'})?${skippedKeys.length ? `\n(Bỏ qua ${skippedKeys.length} khóa không hợp lệ/ngoài whitelist.)` : ''}\n\nLưu ý: Thao tác này CHỈ khôi phục LocalStorage cục bộ — KHÔNG tự ghi đè dữ liệu Cloud mới hơn.`)) return;
+
+        // Safety rollback snapshot before modifying localStorage
         const rollbackSnap = {};
         ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
           const raw = rawGetItem.call(localStorage, k);
           if (raw != null) rollbackSnap[k] = raw;
         });
         rawSetItem.call(localStorage, 'swmPreRestoreRollbackV1', JSON.stringify({ backedUpAt: new Date().toISOString(), stores: rollbackSnap }));
+
         isApplyingCloud = true;
-        validEntries.forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
+        try {
+          validEntries.forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
+        } catch (writeErr) {
+          // Automatic atomic rollback if restore fails mid-way (e.g. quota exceeded)
+          Object.entries(rollbackSnap).forEach(([k, v]) => { try { rawSetItem.call(localStorage, k, v); } catch (_) {} });
+          isApplyingCloud = false;
+          throw new Error('Ghi LocalStorage thất bại giữa chừng — đã tự động hoàn tác về trạng thái trước đó: ' + writeErr.message);
+        }
         isApplyingCloud = false;
-        SWM.toast(`Đã khôi phục ${validEntries.length} kho dữ liệu từ backup — đang tải lại trang ♡`, 'ok');
+        SWM.toast(`Đã khôi phục ${validEntries.length} kho vào LocalStorage (Cloud không bị ghi đè) — đang tải lại trang ♡`, 'ok');
         setTimeout(() => location.reload(), 600);
       } catch (err) {
         SWM.toast('Lỗi khôi phục backup: ' + err.message, 'err');
       }
       e.target.value = '';
+    };
+
+    const rbBtn = adminDlg.querySelector('#fbRollbackRestore');
+    if (rbBtn) rbBtn.onclick = () => {
+      const rb = safeParse(rawGetItem.call(localStorage, 'swmPreRestoreRollbackV1'), null);
+      if (!rb || !rb.stores) return SWM.toast('Không tìm thấy bản hoàn tác.', 'err');
+      if (!confirm(`Hoàn tác LocalStorage về trạng thái trước lần khôi phục JSON lúc ${rb.backedUpAt}?`)) return;
+      isApplyingCloud = true;
+      Object.entries(rb.stores).forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
+      isApplyingCloud = false;
+      SWM.toast('Đã hoàn tác LocalStorage về trạng thái trước đó — đang tải lại trang ♡', 'ok');
+      setTimeout(() => location.reload(), 600);
     };
 
     const bakBtn = adminDlg.querySelector('#fbRestorePreBak');
