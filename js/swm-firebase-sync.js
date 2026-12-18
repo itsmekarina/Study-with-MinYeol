@@ -16,6 +16,8 @@
   const FB_LAST_FULL_KEY = 'swmFbLastFullSyncV1';
   const FB_CREATED_AT_KEY = 'swmFbCreatedAtV1';
   const FB_HYDRATION_KEY = 'swmFbHydrationV1';
+  const FB_SYNCED_HASHES_KEY = 'swmFbSyncedHashesV1';
+  const FB_PENDING_DELETES_KEY = 'swmFbPendingDeletesV1';
   const TOMBSTONE_KEY = 'swmTombstonesV1';
   const DEVICE_KEY = 'swmDeviceIdV1';
   const CONFLICT_KEY = 'swmConflictsV1';
@@ -27,16 +29,15 @@
   let lastSyncError = '';
   let hydratedColsThisSession = new Set();
 
-  // Official 8 Firebase Sync States (sole source of truth for #swmSyncPill)
+  // Official Local-First Sync States (sole source of truth for #swmSyncPill)
   const SYNC_LABELS = {
-    local:          '💾 Đã lưu trên thiết bị',
-    authenticating: '🔐 Đang xác thực tài khoản',
-    loading:        '☁️ Đang tải dữ liệu Firebase',
-    syncing:        '☁️ Đang đồng bộ Firebase...',
-    synced:         '☁️ Đã đồng bộ Firebase',
-    pending:        '🕓 Có thay đổi đang chờ đồng bộ',
-    offline:        '📴 Offline – dữ liệu vẫn được lưu trên thiết bị',
-    error:          '⚠️ Firebase chưa đồng bộ được – đang thử lại'
+    local:          '💾 Lưu trên thiết bị',
+    pending:        '🕓 Chờ đồng bộ',
+    syncing:        '☁️ Đang đồng bộ...',
+    synced:         '☁️ Đã đồng bộ',
+    offline:        '📴 Offline',
+    auth_required:  '🔐 Cần đăng nhập để đồng bộ',
+    error:          '⚠️ Lỗi đồng bộ'
   };
 
   const ARRAY_STORE_COLLECTION = {
@@ -124,6 +125,37 @@
   function clearStorePending(storeKey) {
     const s = getPendingStores();
     if (s.delete(storeKey)) rawSetItem.call(localStorage, FB_PENDING_KEY, JSON.stringify([...s]));
+  }
+  function fastHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36) + ':' + str.length;
+  }
+  function getSyncedHashes() { return safeParse(rawGetItem.call(localStorage, FB_SYNCED_HASHES_KEY), {}); }
+  function saveSyncedHashes(map) {
+    try { rawSetItem.call(localStorage, FB_SYNCED_HASHES_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+  function getPendingDeletes() { return safeParse(rawGetItem.call(localStorage, FB_PENDING_DELETES_KEY), {}); }
+  function savePendingDeletes(map) {
+    try { rawSetItem.call(localStorage, FB_PENDING_DELETES_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+  function addPendingDelete(storeKey, recId, deletedAtIso) {
+    const pd = getPendingDeletes();
+    pd[`${storeKey}:${recId}`] = deletedAtIso || new Date().toISOString();
+    savePendingDeletes(pd);
+  }
+  function removePendingDelete(storeKey, recId) {
+    const pd = getPendingDeletes();
+    const k = `${storeKey}:${recId}`;
+    if (k in pd) { delete pd[k]; savePendingDeletes(pd); }
+  }
+  function computeSignedOutState() {
+    if (!navigator.onLine) return 'offline';
+    const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
+    return hasPending ? 'auth_required' : 'local';
   }
   function recordLocalTombstone(storeKey, recId, deletedAtIso) {
     const tb = safeParse(rawGetItem.call(localStorage, TOMBSTONE_KEY), {});
@@ -242,29 +274,36 @@
     const cfg = getFirebaseConfig();
     const hyd = getHydration();
     const pendingCnt = getPendingStores().size;
+    const pendingDelCnt = Object.keys(getPendingDeletes()).length;
     const isSignedIn = !!(currentUser && currentUser.emailVerified);
 
     dlg.innerHTML = `
       <div class="d-head">
-        <h3 style="margin:0;color:var(--accent,#A52A42)">☁️ Trạng thái đồng bộ Firebase</h3>
+        <h3 style="margin:0;color:var(--accent,#A52A42)">☁️ Trạng thái đồng bộ & Lưu trữ</h3>
         <button type="button" class="icon" id="ssCloseBtn" aria-label="Đóng">✕</button>
       </div>
       <div class="swm-admin-card" style="margin-top:10px">
         <div><b>Trạng thái hiện tại:</b> ${esc(lastSyncStatusText)}</div>
-        <div><b>Firebase Project:</b> <code>${esc(cfg ? cfg.projectId : 'Chưa cấu hình')}</code> · Spark Plan</div>
-        <div><b>Xác thực:</b> ${isSignedIn ? '✅ Đã đăng nhập' : (currentUser ? '⚠️ Cần xác minh email' : '💾 Chưa đăng nhập (đang dùng Local Cache)')}</div>
+        <div><b>Kiến trúc:</b> Local-First (mở & học ngay không cần đăng nhập) · Spark Free Plan</div>
+        <div><b>Xác thực Cloud:</b> ${isSignedIn ? '✅ Đã đăng nhập & duy trì phiên' : (currentUser ? '⚠️ Cần xác minh email để đồng bộ' : '💾 Chưa đăng nhập (đang hoạt động bằng dữ liệu thiết bị)')}</div>
         ${isSignedIn ? `<div><b>Tài khoản:</b> ${esc(currentUser.email || '')}</div>` : ''}
         <div><b>Đồng bộ thành công gần nhất:</b> ${hyd.lastSyncAt ? esc(hyd.lastSyncAt.slice(0, 19).replace('T', ' ')) : 'Chưa có'}</div>
-        <div><b>Thay đổi đang chờ đẩy (Pending):</b> ${pendingCnt} kho dữ liệu</div>
-        <div><b>Cloud Hydration:</b> ${hyd.hydrated ? '✅ Đã hoàn tất' : (isSignedIn ? '⏳ Đang tải từ Firestore...' : '💾 Đang dùng dữ liệu local')}</div>
+        <div><b>Thay đổi chờ đồng bộ (Pending):</b> ${pendingCnt} kho${pendingDelCnt ? ` · ${pendingDelCnt} mục xóa mềm` : ''}</div>
+        <div><b>Cloud Hydration:</b> ${hyd.hydrated ? '✅ Đã đồng bộ lần đầu' : (isSignedIn ? '⏳ Đang tải từ Firestore...' : '💾 Đang dùng dữ liệu thiết bị')}</div>
         ${lastSyncError ? `<div style="color:#B22D45"><b>Lỗi gần nhất:</b> ${esc(lastSyncError)}</div>` : ''}
       </div>
-      <div class="row" style="justify-content:space-between;margin-top:14px">
-        ${isSignedIn ? '<button type="button" id="ssRetryBtn">🔄 Retry Sync</button>' : '<span class="small">Dữ liệu local luôn hiển thị tức thì.</span>'}
+      <div class="row" style="justify-content:space-between;margin-top:14px;gap:8px;flex-wrap:wrap">
+        ${isSignedIn
+          ? '<button type="button" id="ssRetryBtn">🔄 Đồng bộ ngay</button>'
+          : '<button type="button" class="soft" id="ssLoginBtn">🔐 Đăng nhập để đồng bộ Cloud</button>'}
         <button type="button" class="secondary" id="ssCloseBtn2">Đóng</button>
       </div>
     `;
     dlg.querySelector('#ssCloseBtn').onclick = dlg.querySelector('#ssCloseBtn2').onclick = () => dlg.close();
+    const loginBtn = dlg.querySelector('#ssLoginBtn');
+    if (loginBtn) {
+      loginBtn.onclick = () => { dlg.close(); openAdminModal(); };
+    }
     const retryBtn = dlg.querySelector('#ssRetryBtn');
     if (retryBtn) {
       retryBtn.onclick = async () => {
@@ -283,7 +322,7 @@
   if (window.SWM_PERF) {
     window.SWM_PERF.localBootstrapMs = Math.round(performance.now() - window.SWM_PERF.navStart);
   }
-  setPill(navigator.onLine ? 'local' : 'offline');
+  setPill(computeSignedOutState());
   window.addEventListener('offline', () => setPill('offline'));
   window.addEventListener('online', () => {
     retryAttempt = 0;
@@ -291,7 +330,7 @@
       setPill(getPendingStores().size ? 'syncing' : 'synced');
       flushPendingStores();
     } else {
-      setPill('local');
+      setPill(computeSignedOutState());
     }
   });
 
@@ -305,12 +344,23 @@
   }
 
   function seedLocalHashes() {
+    const saved = getSyncedHashes();
+    const isFirstSeed = Object.keys(saved).length === 0;
+    const nextSaved = isFirstSeed ? {} : saved;
     ALL_ARRAY_KEYS.forEach(k => {
       const arr = safeParse(rawGetItem.call(localStorage, k), []);
       if (Array.isArray(arr)) {
-        arr.forEach(r => { if (r && r.id) lastRecordHash[`${k}:${r.id}`] = JSON.stringify(r); });
+        arr.forEach(r => {
+          if (r && r.id) {
+            const json = JSON.stringify(r);
+            const hKey = `${k}:${r.id}`;
+            lastRecordHash[hKey] = json;
+            if (isFirstSeed) nextSaved[hKey] = fastHash(json);
+          }
+        });
       }
     });
+    if (isFirstSeed && Object.keys(nextSaved).length > 0) saveSyncedHashes(nextSaved);
   }
   seedLocalHashes();
 
@@ -374,8 +424,6 @@
             fbDb = m.getFirestore(fbApp);
           }
 
-          if (navigator.onLine && isCloudHydrated()) setPill('authenticating');
-
           m.onAuthStateChanged(fbAuth, user => {
             if (window.SWM_PERF && !window.SWM_PERF.authRestoreMs) {
               window.SWM_PERF.authRestoreMs = Math.round(performance.now() - window.SWM_PERF.navStart);
@@ -384,15 +432,17 @@
             stopListeners();
             if (user) {
               if (!user.emailVerified) {
-                setPill('local');
+                setPill(navigator.onLine ? 'auth_required' : 'offline');
               } else {
-                setPill(navigator.onLine ? (isCloudHydrated() ? 'syncing' : 'loading') : 'offline');
+                const hasPending = getPendingStores().size > 0 || Object.keys(getPendingDeletes()).length > 0;
+                setPill(navigator.onLine ? (hasPending ? 'syncing' : 'synced') : 'offline');
                 startIncrementalListeners(user.uid);
-                if (isCloudHydrated()) flushPendingStores();
+                if (isCloudHydrated() && hasPending) flushPendingStores();
               }
             } else {
-              // Signed out: keep 100% of local data intact, never delete cache, show clean 'local' state
-              setPill(navigator.onLine ? 'local' : 'offline');
+              // Signed out: keep 100% of local data intact, never delete cache, never show error!
+              lastSyncError = '';
+              setPill(computeSignedOutState());
             }
             if (adminDlg && adminDlg.open) renderAdminModal();
           });
@@ -494,14 +544,22 @@
               const tDel = Date.parse(rd.deletedAt || rd.updatedAt || 0) || 0;
               recordLocalTombstone(storeKey, recId, rd.deletedAt || rd.updatedAt);
               clearKnownCreatedAt(storeKey, recId);
+              removePendingDelete(storeKey, recId);
               if (cur && tDel >= tLoc) {
                 localMap.delete(recId);
                 delete lastRecordHash[`${storeKey}:${recId}`];
+                const sh = getSyncedHashes();
+                if (`${storeKey}:${recId}` in sh) { delete sh[`${storeKey}:${recId}`]; saveSyncedHashes(sh); }
                 changed = true;
               }
               return;
             }
             if (!payload) return;
+            // Respect pending local tombstone: do not resurrect a record deleted while signed out/offline!
+            const pendDelIso = getPendingDeletes()[`${storeKey}:${recId}`];
+            if (pendDelIso && (Date.parse(pendDelIso) || 0) >= tRem) {
+              return;
+            }
             if (isValidIso(rd.createdAt)) {
               setKnownCreatedAt(storeKey, recId, rd.createdAt);
               if (!isValidIso(payload.createdAt)) payload.createdAt = rd.createdAt;
@@ -509,14 +567,16 @@
 
             const curJson = cur ? JSON.stringify(cur) : '';
             const remJson = JSON.stringify(payload);
+            const hKey = `${storeKey}:${recId}`;
             if (!cur) {
               localMap.set(recId, payload);
-              lastRecordHash[`${storeKey}:${recId}`] = remJson;
+              lastRecordHash[hKey] = remJson;
+              const sh = getSyncedHashes(); sh[hKey] = fastHash(remJson); saveSyncedHashes(sh);
               changed = true;
             } else if (curJson !== remJson) {
               const curDev = String(cur.deviceId || localDev);
               const remDev = String(rd.deviceId || payload.deviceId || '');
-              const hasLocalPending = getPendingStores().has(storeKey);
+              const hasLocalPending = getPendingStores().has(storeKey) && (getSyncedHashes()[hKey] !== fastHash(curJson));
               // Protect unconfirmed local pending edits from being blindly overwritten by cloud!
               const remoteWins = !hasLocalPending && ((tRem > tLoc) || (tRem === tLoc && remDev > curDev));
               if (remoteWins) {
@@ -530,7 +590,8 @@
                   conflictAdded++;
                 }
                 localMap.set(recId, payload);
-                lastRecordHash[`${storeKey}:${recId}`] = remJson;
+                lastRecordHash[hKey] = remJson;
+                const sh = getSyncedHashes(); sh[hKey] = fastHash(remJson); saveSyncedHashes(sh);
                 changed = true;
               } else if (curDev !== remDev) {
                 // Local wins, but preserve remote concurrent edit in conflict log so zero data is lost
@@ -542,6 +603,9 @@
                 });
                 conflictAdded++;
               }
+            } else {
+              const sh = getSyncedHashes();
+              if (sh[hKey] !== fastHash(remJson)) { sh[hKey] = fastHash(remJson); saveSyncedHashes(sh); }
             }
           });
 
@@ -618,14 +682,21 @@
         const raw = rawGetItem.call(localStorage, k);
         if (raw != null) storesPatch[k] = k === 'spmTheme' ? raw : safeParse(raw, {});
       });
-      setPill(navigator.onLine ? 'syncing' : 'offline', navigator.onLine ? '☁️ Đang đồng bộ Firebase...' : '📴 Offline – tự đồng bộ khi có mạng');
+      setPill(navigator.onLine ? 'syncing' : 'offline');
       try {
         await m.setDoc(m.doc(fbDb, 'users', uid, 'meta', metaId), {
           updatedAt: nowIso, deviceId: devId, stores: storesPatch, serverUpdatedAt: m.serverTimestamp()
         }, { merge: true });
-        if (navigator.onLine) setPill('synced', '✅ Đã đồng bộ Firebase');
-      } catch (_) {
-        setPill('error', '⚠️ Đồng bộ thất bại – sẽ thử lại');
+        clearStorePending(storeKey);
+        retryAttempt = 0;
+        lastSyncError = '';
+        saveHydration({ lastSyncAt: new Date().toISOString() });
+        if (navigator.onLine) setPill(getPendingStores().size ? 'pending' : 'synced');
+      } catch (err) {
+        lastSyncError = err && err.message ? err.message : 'Lỗi đồng bộ cài đặt';
+        markStorePending(storeKey);
+        setPill(navigator.onLine ? 'error' : 'offline');
+        scheduleRetry();
       }
       return;
     }
@@ -639,6 +710,8 @@
 
     const currentIds = new Set();
     const ops = [];
+    const syncedHashes = getSyncedHashes();
+    const pendingDeletes = getPendingDeletes();
     let localArrStamped = false;
     arr.forEach(r => {
       if (!r || !r.id) return;
@@ -646,11 +719,12 @@
       currentIds.add(idStr);
       const hKey = `${storeKey}:${idStr}`;
       const preJson = JSON.stringify(r);
-      if (lastRecordHash[hKey] !== preJson) {
+      const preHash = fastHash(preJson);
+      if (lastRecordHash[hKey] !== preJson || syncedHashes[hKey] !== preHash) {
         const { createdAt, mutatedLocal } = resolveRecordCreatedAt(storeKey, r, nowIso);
         if (mutatedLocal) localArrStamped = true;
         const json = mutatedLocal ? JSON.stringify(r) : preJson;
-        ops.push({ type: 'upsert', id: idStr, data: r, createdAt, hKey, json });
+        ops.push({ type: 'upsert', id: idStr, data: r, createdAt, hKey, json, hash: fastHash(json) });
       }
     });
 
@@ -659,17 +733,26 @@
       rawSetItem.call(localStorage, storeKey, JSON.stringify(arr));
     }
 
+    const delIds = new Set();
     Object.keys(lastRecordHash).forEach(hKey => {
       if (hKey.startsWith(storeKey + ':')) {
         const oldId = hKey.slice(storeKey.length + 1);
-        if (!currentIds.has(oldId)) {
-          ops.push({ type: 'delete', id: oldId, hKey });
-        }
+        if (!currentIds.has(oldId)) delIds.add(oldId);
       }
+    });
+    Object.keys(pendingDeletes).forEach(hKey => {
+      if (hKey.startsWith(storeKey + ':')) {
+        const oldId = hKey.slice(storeKey.length + 1);
+        if (!currentIds.has(oldId)) delIds.add(oldId);
+      }
+    });
+    delIds.forEach(oldId => {
+      const hKey = `${storeKey}:${oldId}`;
+      ops.push({ type: 'delete', id: oldId, hKey, deletedAt: pendingDeletes[hKey] || nowIso });
     });
 
     if (!ops.length) { clearStorePending(storeKey); return; }
-    setPill(navigator.onLine ? 'syncing' : 'offline', navigator.onLine ? '☁️ Đang đồng bộ Firebase...' : '📴 Offline – tự đồng bộ khi có mạng');
+    setPill(navigator.onLine ? 'syncing' : 'offline');
 
     try {
       for (let i = 0; i < ops.length; i += 350) {
@@ -679,9 +762,10 @@
           const dId = docSafeId(storeKey, op.id);
           const ref = m.doc(fbDb, 'users', uid, colName, dId);
           if (op.type === 'delete') {
+            const delAt = op.deletedAt || nowIso;
             batch.set(ref, {
-              id: dId, storeKey, data: {}, createdAt: nowIso, updatedAt: nowIso,
-              deviceId: devId, deleted: true, deletedAt: nowIso, serverUpdatedAt: m.serverTimestamp()
+              id: dId, storeKey, data: {}, createdAt: delAt, updatedAt: delAt,
+              deviceId: devId, deleted: true, deletedAt: delAt, serverUpdatedAt: m.serverTimestamp()
             }, { merge: true });
           } else {
             batch.set(ref, {
@@ -693,17 +777,23 @@
           }
         });
         await batch.commit();
-        // Only update lastRecordHash & known createdAt AFTER commit succeeds so failed writes are always retried!
+        // Only update lastRecordHash, syncedHashes & known createdAt AFTER commit succeeds so failed writes are always retried!
+        const sh = getSyncedHashes();
         chunk.forEach(op => {
           if (op.type === 'delete') {
             delete lastRecordHash[op.hKey];
+            delete sh[op.hKey];
             clearKnownCreatedAt(storeKey, op.id);
-            recordLocalTombstone(storeKey, op.id, nowIso);
+            removePendingDelete(storeKey, op.id);
+            recordLocalTombstone(storeKey, op.id, op.deletedAt || nowIso);
           } else {
             lastRecordHash[op.hKey] = op.json;
+            sh[op.hKey] = op.hash;
+            removePendingDelete(storeKey, op.id);
             setKnownCreatedAt(storeKey, op.id, op.createdAt);
           }
         });
+        saveSyncedHashes(sh);
       }
       clearStorePending(storeKey);
       retryAttempt = 0;
@@ -722,13 +812,34 @@
   Storage.prototype.setItem = function (key, value) {
     prevSetItem.call(this, key, value);
     if (this === localStorage && !isApplyingCloud && (ARRAY_STORE_COLLECTION[key] || META_STORE_DOC[key])) {
+      // ALWAYS mark store pending & capture local tombstones immediately (even when signed out or offline!)
+      markStorePending(key);
+      if (ARRAY_STORE_COLLECTION[key]) {
+        const nextArr = safeParse(value, []);
+        if (Array.isArray(nextArr)) {
+          const nextIds = new Set(nextArr.filter(x => x && x.id).map(x => String(x.id)));
+          const nowIso = new Date().toISOString();
+          Object.keys(lastRecordHash).forEach(hKey => {
+            if (hKey.startsWith(key + ':')) {
+              const oldId = hKey.slice(key.length + 1);
+              if (!nextIds.has(oldId)) {
+                recordLocalTombstone(key, oldId, nowIso);
+                addPendingDelete(key, oldId, nowIso);
+                delete lastRecordHash[hKey];
+              }
+            }
+          });
+          // If a previously deleted ID is re-added locally, clear its pending delete
+          nextIds.forEach(idStr => removePendingDelete(key, idStr));
+        }
+      }
       if (currentUser && currentUser.emailVerified) {
-        markStorePending(key);
         setPill(navigator.onLine ? 'pending' : 'offline');
         if (pushTimers[key]) clearTimeout(pushTimers[key]);
         pushTimers[key] = setTimeout(() => pushStoreDiff(key), 2500);
       } else {
-        setPill(navigator.onLine ? 'local' : 'offline');
+        // Signed out: stay Local-First, mark auth_required (NEVER error, NEVER force login modal!)
+        setPill(navigator.onLine ? 'auth_required' : 'offline');
       }
     }
   };
@@ -1100,6 +1211,7 @@
     countLocalRecords,
     getHydration,
     getUser: () => currentUser,
+    getSyncState: () => ({ state: lastSyncState, pendingStores: [...getPendingStores()], pendingDeletes: getPendingDeletes(), lastError: lastSyncError }),
     resolveRecordCreatedAt
   };
 })();

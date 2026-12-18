@@ -1301,3 +1301,72 @@ header .brand{user-select:none;-webkit-user-select:none;cursor:pointer}
   #libraryView tbody td:nth-child(7){grid-area:edit;justify-self:end}
   #libraryView tbody td:nth-child(1) .icon{min-width:34px;min-height:34px;font-size:15px}
 }
+
+/* ===== v33: Compact Overview Dashboard, Direct Vocab Audio & Auth-Required Pill ===== */
+.swm-hero-compact{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px!important;margin-bottom:10px!important;border-radius:18px!important}
+.swm-hero-compact .swm-hero-main{min-width:0}
+.swm-hero-compact .swm-hero-kicker{font-size:11.5px;padding:2px 8px}
+.swm-hero-compact h2{margin:3px 0 0!important;font-size:clamp(18px,2.2vw,23px)!important;line-height:1.2}
+.swm-hero-compact .swm-hero-actions{margin-top:0!important;gap:6px!important}
+.swm-hero-compact .swm-hero-actions button{padding:6px 11px;font-size:12.5px}
+
+.swm-kpi-compact{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.swm-kpi-compact .swm-kpi{padding:9px 12px;border-radius:14px;gap:2px}
+.swm-kpi-compact .swm-kpi-label{font-size:11.5px}
+.swm-kpi-compact .swm-kpi-val{font-size:20px;line-height:1.15}
+.swm-kpi-compact .swm-kpi-sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.swm-dash-compact{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:10px;align-items:start;margin-bottom:12px}
+.swm-dash-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.swm-panel-compact{padding:12px 14px!important;margin-bottom:0!important;border-radius:16px!important}
+.swm-panel-compact .panel-head{margin-bottom:7px!important}
+.swm-panel-compact .panel-head h3{font-size:15px!important;margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.swm-xs-btn{padding:4px 9px!important;font-size:11.5px!important;border-radius:999px!important}
+
+.swm-habit-compact-list{display:flex;flex-direction:column;gap:5px}
+.swm-habit-compact-list .habit-row{padding:6px 9px;border-radius:12px;gap:8px;margin-bottom:0}
+.swm-habit-compact-list .habit-ico{width:28px;height:28px;font-size:14px;border-radius:9px}
+.swm-habit-compact-list .habit-title{font-size:13px;line-height:1.25}
+.swm-habit-compact-list .habit-meta{font-size:11px;gap:5px;margin-top:1px}
+.swm-habit-compact-list .habit-check{width:28px;height:28px;font-size:13px}
+
+.swm-skill-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.swm-skill-strip .chip{justify-content:center;padding:4px 6px;font-size:12px;margin:0;text-align:center}
+.swm-lang-bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.swm-lang-bar-item{min-width:0}
+.swm-week-strip{margin-bottom:8px;gap:4px}
+.swm-week-strip .cal-day{min-height:36px!important;padding:2px!important}
+
+.swm-cal-fold summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-weight:700;list-style:none;padding:3px 0}
+.swm-cal-fold summary::-webkit-details-marker{display:none}
+.swm-goal-mini{padding:5px 0;border-bottom:1px solid var(--swm-border)}
+.swm-goal-mini:last-child{border-bottom:0;padding-bottom:0}
+.swm-dict-mini{margin-top:7px;padding-top:6px;border-top:1px dashed var(--swm-border)}
+
+.swm-recent-vocab{display:flex;flex-direction:column;gap:4px}
+.swm-recent-row{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:10px;background:var(--swm-bg,#FFF9F7);border:1px solid var(--swm-border)}
+.swm-recent-txt{min-width:0;flex:1;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+
+/* Direct Vocabulary Word & Example Speaker Buttons */
+.swm-vocab-word-row{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;vertical-align:middle}
+.swm-vocab-spk{min-width:30px;min-height:30px;width:30px;height:30px;padding:0!important;border-radius:999px!important;background:var(--accent-soft,#FCEBED)!important;color:var(--accent,#A52A42)!important;border:1px solid var(--swm-border)!important;display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;cursor:pointer;transition:transform .12s,background .15s}
+.swm-vocab-spk:hover{transform:scale(1.06)}
+.swm-vocab-ex-row{display:flex;align-items:flex-start;gap:6px;margin-top:4px;font-size:12px;color:var(--swm-muted);line-height:1.35}
+.swm-vocab-ex-spk{min-width:24px;min-height:24px;width:24px;height:24px;padding:0!important;border-radius:999px!important;background:#fff!important;color:var(--accent,#A52A42)!important;border:1px solid var(--swm-border)!important;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;flex-shrink:0;cursor:pointer}
+.swm-detail-ex-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+/* Auth-Required & Local-First Sync Pill States */
+.swm-sync-pill[data-state="auth_required"]{background:#FFF4E0;color:#9A5B00;border-color:#F0C987}
+.swm-sync-pill[data-state="pending"]{background:#FCEBED;color:#A52A42;border-color:#E8B4BE}
+.swm-sync-pill[data-state="local"]{background:#F7F2F4;color:#6B5560;border-color:#E6D7DD}
+
+@media(max-width:767px){
+  .swm-hero-compact{padding:10px 12px!important;gap:8px!important}
+  .swm-hero-compact h2{font-size:17px!important}
+  .swm-hero-compact .swm-hero-actions{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px!important}
+  .swm-hero-compact .swm-hero-actions button{padding:6px 4px!important;font-size:11px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .swm-dash-compact{grid-template-columns:1fr!important;gap:8px!important}
+  .swm-lang-bars{grid-template-columns:1fr!important;gap:7px!important}
+  .swm-vocab-spk{min-width:34px;min-height:34px;width:34px;height:34px;font-size:15px}
+  .swm-vocab-ex-spk{min-width:28px;min-height:28px;width:28px;height:28px;font-size:13px}
+}

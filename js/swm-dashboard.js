@@ -163,124 +163,146 @@
     }).join('');
     const upcomingGoals = SWM.getGoals().filter(g => !g.done).slice(0, 3);
     const activeDicts = SWM.getDictations().filter(d => d.status !== 'completed').slice(0, 2);
+    const recentWords = vocabWords.slice(0, 4);
+    const ieltsTests = SWM.getIeltsTests();
+    const cL = ieltsTests.filter(t => t.skill === 'Listening').length;
+    const cR = ieltsTests.filter(t => t.skill === 'Reading').length;
+    const cW = ieltsTests.filter(t => t.skill === 'Writing').length;
+    const cS = ieltsTests.filter(t => t.skill === 'Speaking').length;
+    const ieltsPct = Math.min(100, Math.round((prefs.ieltsCurrent / Math.max(1, prefs.ieltsTarget)) * 100));
+    const hskPct = Math.min(100, Math.round((prefs.hskCurrent / Math.max(1, prefs.hskTarget)) * 100));
+    const isNarrow = window.innerWidth <= 768;
 
     dash.innerHTML = `
-      <div class="swm-hero">
-        <div>
-          <span class="swm-hero-kicker">🌸 StudywithMinYeol · ${esc(formatDateVN(today))}</span>
+      <div class="swm-hero swm-hero-compact">
+        <div class="swm-hero-main">
+          <span class="swm-hero-kicker">🌸 ${esc(formatDateVN(today))}</span>
           <h2>${greeting()}, ${esc(prefs.displayName)} ♡</h2>
-          <p>Your Little Space to Grow Every Day ♡ — Mỗi ngày tiến bộ một chút là đủ rồi.</p>
-          <div class="swm-hero-actions">
-            <button type="button" data-swm-nav="1" data-view="tracker">🎯 IELTS Tracker</button>
-            <button type="button" class="soft" data-swm-nav="1" data-view="review">🧠 Flashcard ${dueCount ? `(${dueCount})` : ''}</button>
-            <button type="button" class="soft" data-swm-nav="1" data-view="dictation">🎧 Dictation</button>
-            <button type="button" class="secondary" data-swm-nav="1" data-view="planner">📅 Study Planner</button>
-          </div>
+        </div>
+        <div class="swm-hero-actions">
+          <button type="button" data-swm-nav="1" data-view="tracker">🎯 IELTS</button>
+          <button type="button" class="soft" data-swm-nav="1" data-view="review">🧠 Flashcard${dueCount ? ` (${dueCount})` : ''}</button>
+          <button type="button" class="soft" data-swm-nav="1" data-view="dictation">🎧 Dictation</button>
+          <button type="button" class="secondary" data-swm-nav="1" data-view="planner">📅 Planner</button>
         </div>
       </div>
 
-      <div class="swm-kpi-grid">
+      <div class="swm-kpi-grid swm-kpi-compact">
         <div class="swm-kpi tint-1">
-          <div class="swm-kpi-label">✅ Hoàn thành (${selectedDate === today ? 'hôm nay' : selectedDate.slice(5)})</div>
+          <div class="swm-kpi-label">✅ Hôm nay</div>
           <div class="swm-kpi-val">${pct}%</div>
           <div class="swm-kpi-sub">${done}/${total} thói quen</div>
         </div>
         <div class="swm-kpi tint-2">
-          <div class="swm-kpi-label">🔥 Chuỗi học tập</div>
+          <div class="swm-kpi-label">🔥 Chuỗi</div>
           <div class="swm-kpi-val">${streak} ngày</div>
-          <div class="swm-kpi-sub">Tuần: ${wkPct}% · Tháng: ${moPct}%</div>
+          <div class="swm-kpi-sub">Tuần ${wkPct}% · Tháng ${moPct}%</div>
         </div>
         <div class="swm-kpi tint-3">
-          <div class="swm-kpi-label">📚 Tổng từ vựng</div>
+          <div class="swm-kpi-label">📚 Từ vựng</div>
           <div class="swm-kpi-val">${vocabWords.length}</div>
           <div class="swm-kpi-sub">🇬🇧 ${enWords} · 🇨🇳 ${zhWords}</div>
         </div>
         <div class="swm-kpi tint-4">
-          <div class="swm-kpi-label">⏱ Tổng giờ học</div>
+          <div class="swm-kpi-label">⏱ Giờ học</div>
           <div class="swm-kpi-val">${totalHours}h</div>
-          <div class="swm-kpi-sub">${totalMin} phút đã ghi nhận</div>
+          <div class="swm-kpi-sub">${totalMin} phút · ${dueCount} thẻ đến hạn</div>
         </div>
       </div>
 
-      <div class="swm-dash-grid">
-        <div class="panel" style="margin-bottom:0">
-          <div class="panel-head">
-            <h3>🌸 Nhiệm vụ & Habit hôm nay</h3>
-            <div class="row">
-              <span class="pill">${done}/${total} xong</span>
-              <button type="button" class="soft" data-hb-new="1">＋ Thêm</button>
+      <div class="swm-dash-grid swm-dash-compact">
+        <div class="swm-dash-col">
+          <div class="panel swm-panel-compact">
+            <div class="panel-head">
+              <h3>🌸 Nhiệm vụ hôm nay <span class="pill">${done}/${total}</span></h3>
+              <div class="row" style="gap:5px">
+                ${selectedDate !== today ? `<button type="button" class="secondary swm-xs-btn" data-cal-day="${today}">Hôm nay</button>` : ''}
+                <button type="button" class="soft swm-xs-btn" data-hb-new="1">＋ Thêm</button>
+              </div>
+            </div>
+            <div class="swm-prog" style="margin-bottom:8px"><i style="width:${pct}%"></i></div>
+            <div class="swm-habit-compact-list">
+              ${habits.length ? habits.map(h => renderHabitRow(h, !!logs[h.id], selectedDate, false)).join('') : '<div class="empty">Chưa có thói quen nào. Bấm “＋ Thêm” để bắt đầu nhé ♡</div>'}
             </div>
           </div>
-          <div class="small" style="margin-bottom:8px">Ngày đang chọn: <b>${esc(formatDateVN(selectedDate))}</b> ${selectedDate !== today ? `<button type="button" class="secondary" style="padding:2px 9px;font-size:11px;margin-left:6px" data-cal-day="${today}">Về hôm nay</button>` : ''}</div>
-          <div class="swm-prog" style="margin-bottom:10px"><i style="width:${pct}%"></i></div>
-          ${habits.length ? habits.map(h => renderHabitRow(h, !!logs[h.id], selectedDate, false)).join('') : '<div class="empty">Chưa có thói quen nào. Bấm “＋ Thêm” để bắt đầu nhé ♡</div>'}
-        </div>
 
-        <div class="panel" style="margin-bottom:0">
-          <div class="panel-head">
-            <h3>📅 Kế hoạch tuần & Lịch học</h3>
-            <button type="button" class="secondary" data-swm-nav="1" data-view="planner" style="padding:5px 11px;font-size:12px">Planner đầy đủ →</button>
-          </div>
-          <div class="cal-grid" style="margin-bottom:12px">${weekStrip}</div>
-          ${buildCalendarHtml(calYear, calMonth, activeDates, selectedDate)}
-          <div style="margin-top:12px">
-            <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
-              <span>Tiến độ tuần này</span><b>${wkPct}%</b>
+          <div class="panel swm-panel-compact">
+            <div class="panel-head">
+              <h3>🎯 Mục tiêu & Hoạt động</h3>
+              <button type="button" class="soft swm-xs-btn" data-goal-new="1">＋ Mục tiêu</button>
             </div>
-            <div class="swm-prog" style="margin-bottom:8px"><i style="width:${wkPct}%"></i></div>
-            <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
-              <span>Tiến độ 30 ngày</span><b>${moPct}%</b>
+            ${upcomingGoals.length ? upcomingGoals.map(g => {
+              const gp = g.target ? Math.min(100, Math.round(((Number(g.current) || 0) / Number(g.target)) * 100)) : 0;
+              const dl = g.deadline ? Math.ceil((new Date(g.deadline) - new Date()) / 86400000) : null;
+              return `<div class="swm-goal-mini">
+                <div class="row" style="justify-content:space-between;font-size:12.5px"><b>${esc(g.title)}</b><span class="small">${dl != null ? (dl >= 0 ? 'còn ' + dl + ' ngày' : 'quá hạn') : gp + '%'}</span></div>
+                <div class="swm-prog" style="margin-top:3px"><i style="width:${gp}%"></i></div>
+              </div>`;
+            }).join('') : '<p class="small" style="margin:2px 0">Chưa có mục tiêu sắp tới.</p>'}
+            ${activeDicts.length ? `<div class="swm-dict-mini"><b class="small">🎧 Dictation:</b>${activeDicts.map(d => `<div class="row" style="justify-content:space-between;margin-top:3px"><span class="small">${esc(d.title)}</span><button type="button" class="soft swm-xs-btn" onclick="SWMDictation&&SWMDictation.openLesson('${esc(d.id)}')">Học tiếp →</button></div>`).join('')}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="swm-dash-col">
+          <div class="panel swm-panel-compact">
+            <div class="panel-head">
+              <h3>🎯 IELTS & HSK</h3>
+              <button type="button" class="soft swm-xs-btn" data-swm-nav="1" data-view="tracker">Chi tiết →</button>
             </div>
-            <div class="swm-prog"><i style="width:${moPct}%"></i></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="swm-grid2" style="margin-bottom:16px">
-        <div class="panel" style="margin-bottom:0">
-          <div class="panel-head">
-            <h3>🎯 Mục tiêu & Hoạt động sắp tới</h3>
-            <button type="button" class="soft" data-goal-new="1" style="padding:5px 11px;font-size:12px">＋ Mục tiêu</button>
-          </div>
-          ${upcomingGoals.length ? upcomingGoals.map(g => {
-            const gp = g.target ? Math.min(100, Math.round(((Number(g.current) || 0) / Number(g.target)) * 100)) : 0;
-            const dl = g.deadline ? Math.ceil((new Date(g.deadline) - new Date()) / 86400000) : null;
-            return `<div style="padding:7px 0;border-bottom:1px solid var(--swm-border)">
-              <div class="row" style="justify-content:space-between;font-size:13px"><b>${esc(g.title)}</b><span class="small">${dl != null ? (dl >= 0 ? 'còn ' + dl + ' ngày' : 'quá hạn') : ''}</span></div>
-              <div class="swm-prog" style="margin-top:4px"><i style="width:${gp}%"></i></div>
-            </div>`;
-          }).join('') : '<p class="small">Chưa đặt mục tiêu sắp tới. Bấm “＋ Mục tiêu” để thêm nhé ♡</p>'}
-          ${activeDicts.length ? `<div style="margin-top:10px"><b class="small">🎧 Dictation đang học:</b>${activeDicts.map(d => `<div class="row" style="justify-content:space-between;margin-top:5px"><span class="small">${esc(d.title)}</span><button type="button" class="soft" style="padding:3px 9px;font-size:11.5px" onclick="SWMDictation&&SWMDictation.openLesson('${esc(d.id)}')">Tiếp tục →</button></div>`).join('')}</div>` : ''}
-        </div>
-
-        <div class="panel" style="margin-bottom:0">
-          <div class="panel-head">
-            <h3>🎯 IELTS 4 Kỹ năng · 🇨🇳 HSK</h3>
-            <button type="button" class="soft" data-swm-nav="1" data-view="tracker" style="padding:5px 11px;font-size:12px">IELTS Tracker →</button>
-          </div>
-          ${(() => {
-            const ts = SWM.getIeltsTests();
-            const cL = ts.filter(t => t.skill === 'Listening').length;
-            const cR = ts.filter(t => t.skill === 'Reading').length;
-            const cW = ts.filter(t => t.skill === 'Writing').length;
-            const cS = ts.filter(t => t.skill === 'Speaking').length;
-            return `<div class="chips" style="margin:0 0 10px">
+            <div class="swm-skill-strip">
               <span class="chip">🎧 L: <b>${cL}</b></span>
               <span class="chip">📖 R: <b>${cR}</b></span>
               <span class="chip">✍️ W: <b>${cW}</b></span>
               <span class="chip">🗣️ S: <b>${cS}</b></span>
-            </div>`;
-          })()}
-          <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <span class="pill">🇬🇧 IELTS: ${prefs.ieltsCurrent} → ${prefs.ieltsTarget}</span>
-            <span class="small">${enWords} từ · ${ieltsLessons} bài</span>
+            </div>
+            <div class="swm-lang-bars">
+              <div class="swm-lang-bar-item">
+                <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:3px">
+                  <span><b>🇬🇧 IELTS</b> ${prefs.ieltsCurrent} → ${prefs.ieltsTarget}</span>
+                  <span class="small">${enWords} từ · ${ieltsLessons} bài</span>
+                </div>
+                <div class="swm-prog"><i style="width:${ieltsPct}%"></i></div>
+              </div>
+              <div class="swm-lang-bar-item">
+                <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:3px">
+                  <span><b>🇨🇳 HSK</b> ${prefs.hskCurrent} → ${prefs.hskTarget}</span>
+                  <span class="small">${zhWords} từ · ${zhGramCount} NP</span>
+                </div>
+                <div class="swm-prog"><i style="width:${hskPct}%"></i></div>
+              </div>
+            </div>
           </div>
-          <div class="swm-prog" style="margin-bottom:10px"><i style="width:${Math.min(100, Math.round((prefs.ieltsCurrent / Math.max(1, prefs.ieltsTarget)) * 100))}%"></i></div>
-          <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <span class="pill sentence">🇨🇳 HSK: ${prefs.hskCurrent} → ${prefs.hskTarget}</span>
-            <span class="small">${zhWords} từ · ${zhGramCount} ngữ pháp</span>
+
+          <div class="panel swm-panel-compact">
+            <div class="panel-head">
+              <h3>📅 Kế hoạch tuần</h3>
+              <span class="small">Tuần <b>${wkPct}%</b> · 30 ngày <b>${moPct}%</b></span>
+            </div>
+            <div class="cal-grid swm-week-strip">${weekStrip}</div>
+            <details class="swm-cal-fold" ${isNarrow ? '' : 'open'}>
+              <summary class="small"><span>🗓️ Lịch tháng ${calMonth + 1}/${calYear}</span><button type="button" class="secondary swm-xs-btn" data-swm-nav="1" data-view="planner" onclick="event.stopPropagation()">Planner →</button></summary>
+              <div style="margin-top:8px">${buildCalendarHtml(calYear, calMonth, activeDates, selectedDate)}</div>
+            </details>
           </div>
-          <div class="swm-prog"><i style="width:${Math.min(100, Math.round((prefs.hskCurrent / Math.max(1, prefs.hskTarget)) * 100))}%"></i></div>
+
+          ${recentWords.length ? `
+          <div class="panel swm-panel-compact">
+            <div class="panel-head">
+              <h3>✨ Từ vựng mới lưu</h3>
+              <button type="button" class="soft swm-xs-btn" data-swm-nav="1" data-view="library">Xem tất cả →</button>
+            </div>
+            <div class="swm-recent-vocab">
+              ${recentWords.map(w => `
+                <div class="swm-recent-row">
+                  <button type="button" class="icon swm-vocab-spk" data-speak="${esc(w.id)}" aria-label="Phát âm ${esc(w.phrase)}" title="Nghe phát âm">🔊</button>
+                  <div class="swm-recent-txt" data-open="${esc(w.id)}">
+                    <strong>${esc(w.phrase)}</strong>
+                    ${w.meaning ? `<span class="small"> — ${esc(w.meaning)}</span>` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>` : ''}
         </div>
       </div>
     `;

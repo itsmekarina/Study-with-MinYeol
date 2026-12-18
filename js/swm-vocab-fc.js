@@ -411,23 +411,35 @@
       tbody.innerHTML = lib.map(x => {
         const isFav = x.favorite === '1' || x.favorite === true;
         const isDiff = x.difficult === '1' || x.difficult === true;
+        const isEn = !x.lang || x.lang === 'en';
+        const rawEx = (x.example || '').trim();
+        const cleanEnEx = (isEn && rawEx)
+          ? (window.SWM_TTS && SWM_TTS.stripVietnameseFromEnglish ? SWM_TTS.stripVietnameseFromEnglish(rawEx) : rawEx)
+          : '';
+        const exPreview = cleanEnEx ? (cleanEnEx.length > 110 ? cleanEnEx.slice(0, 108) + '…' : cleanEnEx) : '';
         return `<tr>
           <td style="white-space:nowrap">
-            <button class="icon" data-speak="${esc(x.id)}" aria-label="Phát âm">🔊</button>
-            <button class="icon" data-vflag="fav:${esc(x.id)}" title="Yêu thích" style="${isFav ? 'background:#FFF1BF;color:#A67400' : 'opacity:.45'}">⭐</button>
-            <button class="icon" data-vflag="diff:${esc(x.id)}" title="Từ khó" style="${isDiff ? 'background:#FDE8EC;color:#B22D45' : 'opacity:.45'}">🔥</button>
+            <button type="button" class="icon" data-vflag="fav:${esc(x.id)}" title="Yêu thích" style="${isFav ? 'background:#FFF1BF;color:#A67400' : 'opacity:.45'}">⭐</button>
+            <button type="button" class="icon" data-vflag="diff:${esc(x.id)}" title="Từ khó" style="${isDiff ? 'background:#FDE8EC;color:#B22D45' : 'opacity:.45'}">🔥</button>
           </td>
           <td>
-            <strong class="lnk" data-open="${esc(x.id)}">${esc(x.phrase)}</strong>
-            ${x.pos ? `<span class="pill" style="margin-left:4px">${esc(x.pos)}</span>` : ''}
-            ${x.level ? `<span class="pill sentence" style="margin-left:4px">${esc(x.level)}</span>` : ''}
-            ${badge6(x)}
+            <div class="swm-vocab-word-row">
+              <button type="button" class="icon swm-vocab-spk" data-speak="${esc(x.id)}" aria-label="Phát âm ${esc(x.phrase)}" title="Nghe phát âm">🔊</button>
+              <strong class="lnk" data-open="${esc(x.id)}">${esc(x.phrase)}</strong>
+              ${x.pos ? `<span class="pill">${esc(x.pos)}</span>` : ''}
+              ${x.level ? `<span class="pill sentence">${esc(x.level)}</span>` : ''}
+              ${badge6(x)}
+            </div>
           </td>
           <td>${esc(langs[x.lang] || x.lang)}<div class="small">${esc(topicOf(x))}</div></td>
-          <td>${esc(x.meaning || '—')}${x.pronunciation ? '<div class="small">' + esc(x.pronunciation) + '</div>' : ''}</td>
+          <td>
+            <div>${esc(x.meaning || '—')}</div>
+            ${x.pronunciation ? '<div class="small">' + esc(x.pronunciation) + '</div>' : ''}
+            ${cleanEnEx ? `<div class="swm-vocab-ex-row"><button type="button" class="icon swm-vocab-ex-spk" data-say="${esc(cleanEnEx)}" data-lang="en" data-tts-mode="sentence" aria-label="Nghe câu ví dụ" title="Nghe câu ví dụ">🔊</button><span>${esc(exPreview)}</span></div>` : ''}
+          </td>
           <td>${esc(x.source)}<div class="small">${esc(x.title || '')}${x.chapter ? ' · ' + esc(x.chapter) : ''}</div></td>
           <td><span class="pill ${x.status === 'done' ? '' : 'pending'}">${x.status === 'done' ? 'Đã xử lý' : 'Chưa xử lý'}</span></td>
-          <td style="white-space:nowrap"><button class="icon" data-ev="new:${esc(x.id)}" title="Ghi nhận lần gặp">＋</button> <button class="secondary" data-edit="${esc(x.id)}">Sửa</button></td>
+          <td style="white-space:nowrap"><button type="button" class="icon" data-ev="new:${esc(x.id)}" title="Ghi nhận lần gặp">＋</button> <button type="button" class="secondary" data-edit="${esc(x.id)}">Sửa</button></td>
         </tr>`;
       }).join('');
       document.getElementById('libEmpty').classList.toggle('hidden', lib.length > 0);

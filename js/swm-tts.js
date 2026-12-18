@@ -206,8 +206,14 @@
   }
 
   function normalizeForSpeech(rawText, mode = 'auto') {
-    let text = stripVietnameseFromEnglish(rawText);
-    if (!text) text = String(rawText || '').trim();
+    const src = String(rawText || '').replace(IPA_SEGMENT_RE, ' ').trim();
+    if (!src) return '';
+    let text = stripVietnameseFromEnglish(src);
+    if (!text) {
+      // Never read pure-Vietnamese explanations/meanings with an English voice!
+      if (VI_DIACRITIC_RE.test(src)) return '';
+      text = src;
+    }
     if (!text) return '';
 
     text = text.replace(IPA_SEGMENT_RE, ' ');
@@ -580,10 +586,12 @@
     if (sayBtn) {
       e.stopImmediatePropagation();
       e.preventDefault();
+      if (activeBtnEl === sayBtn && isCurrentlyPlaying) { stop(); return; }
       speakText(sayBtn.dataset.say || '', {
         lang: sayBtn.dataset.lang || 'en',
         accent: sayBtn.dataset.accent || undefined,
         mode: sayBtn.dataset.ttsMode || 'auto',
+        allowRepeat: true,
         triggerEl: sayBtn
       });
       return;
@@ -592,12 +600,14 @@
     if (spkBtn) {
       e.stopImmediatePropagation();
       e.preventDefault();
+      if (activeBtnEl === spkBtn && isCurrentlyPlaying) { stop(); return; }
       const id = spkBtn.dataset.speak;
       const item = (typeof items !== 'undefined' && Array.isArray(items)) ? items.find(a => a.id === id) : null;
       if (item) {
         speakText(item.phrase || '', {
           lang: item.lang || 'en',
           mode: 'auto',
+          allowRepeat: true,
           triggerEl: spkBtn
         });
       }
