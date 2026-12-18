@@ -853,32 +853,40 @@
 
     try {
       const txConflicts = [];
-      if (ops.length <= 15 && typeof m.runTransaction === 'function') {
-        // Optimistic concurrency via Firestore Transaction for interactive edits (detects multi-user conflicts!)
-        for (const op of ops) {
-          const dId = docSafeId(storeKey, op.id);
-          const ref = m.doc(fbDb, 'public', 'master', colName, dId);
-          const baseMeta = getVersionsMap()[op.hKey] || {};
-          let finalVer = (baseMeta.v || 0) + 1;
-          let finalCreatedBy = baseMeta.createdBy || uid;
-          let finalCreatedAt = op.createdAt || nowIso;
+      // 100% Atomic Chunked Transactions (10 ops/tx: all tx.get reads BEFORE all tx.set writes!)
+      // Eliminates any getDoc + writeBatch race condition on bulk writes (ops > 15), guarantees strict
+      // version == existing + 1, preserves immutable createdBy, and archives concurrent edits!
+      const TX_CHUNK = 10;
+      for (let i = 0; i < ops.length; i += TX_CHUNK) {
+        const chunk = ops.slice(i, i + TX_CHUNK);
+        let committedMeta = [];
 
-          await m.runTransaction(fbDb, async tx => {
+        await m.runTransaction(fbDb, async tx => {
+          const chunkConflicts = [];
+          const stepMeta = [];
+          // Phase 1: ALL reads first (required by Firestore Transaction protocol)
+          const reads = [];
+          for (const op of chunk) {
+            const dId = docSafeId(storeKey, op.id);
+            const ref = m.doc(fbDb, 'public', 'master', colName, dId);
             const snap = await tx.get(ref);
-            const ex = snap.exists() ? snap.data() : null;
+            reads.push({ op, dId, ref, ex: snap.exists() ? snap.data() : null });
+          }
+          // Phase 2: ALL writes atomically using the transaction-locked snapshot versions
+          for (const { op, dId, ref, ex } of reads) {
+            const baseMeta = getVersionsMap()[op.hKey] || {};
             const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
-            finalVer = hasExVer ? (ex.version + 1) : 1;
-            finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
-            finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
+            const finalVer = hasExVer ? (ex.version + 1) : 1;
+            const finalCreatedBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
+            const finalCreatedAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
 
-            // Detect concurrent edit by another contributor and archive previous cloud copy into conflict history!
             if (ex && baseMeta.v && hasExVer && ex.version > baseMeta.v && ex.updatedBy && ex.updatedBy !== uid && ex.data && Object.keys(ex.data).length) {
-              txConflicts.push({
+              chunkConflicts.push({
                 id: 'cf-' + Date.now() + '-' + op.id,
                 storeKey, recordId: op.id,
                 savedAt: nowIso,
                 updatedBy: ex.updatedBy,
-                note: 'Concurrent edit detected during transaction',
+                note: 'Concurrent edit detected during atomic transaction',
                 backupCopy: ex.data
               });
             }
@@ -900,9 +908,16 @@
                 deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
               }, { merge: true });
             }
-          });
+            stepMeta.push({ op, finalVer, finalCreatedBy, finalCreatedAt });
+          }
+          committedMeta = { stepMeta, chunkConflicts };
+        });
 
-          const sh = getSyncedHashes();
+        if (committedMeta.chunkConflicts && committedMeta.chunkConflicts.length) {
+          txConflicts.push(...committedMeta.chunkConflicts);
+        }
+        const sh = getSyncedHashes();
+        for (const { op, finalVer, finalCreatedBy, finalCreatedAt } of (committedMeta.stepMeta || [])) {
           if (op.type === 'delete') {
             delete lastRecordHash[op.hKey];
             delete sh[op.hKey];
@@ -916,64 +931,8 @@
             setKnownCreatedAt(storeKey, op.id, finalCreatedAt);
           }
           setRecordMeta(op.hKey, { v: finalVer, createdBy: finalCreatedBy });
-          saveSyncedHashes(sh);
         }
-      } else {
-        // Bulk diff (> 15 ops): fetch current server version/createdBy per doc so strict Rules (version == existing + 1, createdBy immutable) ALWAYS pass!
-        for (let i = 0; i < ops.length; i += 350) {
-          const chunk = ops.slice(i, i + 350);
-          const resolvedMeta = await Promise.all(chunk.map(async op => {
-            const dId = docSafeId(storeKey, op.id);
-            const ref = m.doc(fbDb, 'public', 'master', colName, dId);
-            let ex = null;
-            try {
-              const snap = await m.getDoc(ref);
-              if (snap.exists()) ex = snap.data();
-            } catch (_) {}
-            const hasExVer = !!(ex && typeof ex.version === 'number' && ex.version >= 1);
-            const nextVer = hasExVer ? (ex.version + 1) : 1;
-            const cBy = (ex && ex.createdBy) ? String(ex.createdBy) : uid;
-            const cAt = (ex && isValidIso(ex.createdAt) && !ex.deleted) ? ex.createdAt : (op.createdAt || nowIso);
-            return { op, dId, ref, nextVer, cBy, cAt };
-          }));
-          const batch = m.writeBatch(fbDb);
-          resolvedMeta.forEach(({ op, dId, ref, nextVer, cBy, cAt }) => {
-            if (op.type === 'delete') {
-              const delAt = op.deletedAt || nowIso;
-              batch.set(ref, {
-                id: dId, storeKey, data: {}, createdAt: cAt, updatedAt: delAt,
-                createdBy: cBy, updatedBy: uid, version: nextVer,
-                deviceId: devId, deleted: true, deletedAt: delAt, serverUpdatedAt: m.serverTimestamp()
-              }, { merge: true });
-            } else {
-              batch.set(ref, {
-                id: dId, storeKey, data: op.data,
-                createdAt: cAt,
-                updatedAt: String(op.data.updatedAt || nowIso),
-                createdBy: cBy, updatedBy: uid, version: nextVer,
-                deviceId: devId, deleted: false, deletedAt: null, serverUpdatedAt: m.serverTimestamp()
-              }, { merge: true });
-            }
-          });
-          await batch.commit();
-          const sh = getSyncedHashes();
-          resolvedMeta.forEach(({ op, nextVer, cBy, cAt }) => {
-            if (op.type === 'delete') {
-              delete lastRecordHash[op.hKey];
-              delete sh[op.hKey];
-              clearKnownCreatedAt(storeKey, op.id);
-              removePendingDelete(storeKey, op.id);
-              recordLocalTombstone(storeKey, op.id, op.deletedAt || nowIso);
-            } else {
-              lastRecordHash[op.hKey] = op.json;
-              sh[op.hKey] = op.hash;
-              removePendingDelete(storeKey, op.id);
-              setKnownCreatedAt(storeKey, op.id, cAt);
-            }
-            setRecordMeta(op.hKey, { v: nextVer, createdBy: cBy });
-          });
-          saveSyncedHashes(sh);
-        }
+        saveSyncedHashes(sh);
       }
       if (txConflicts.length) {
         const prevC = safeParse(rawGetItem.call(localStorage, CONFLICT_KEY), []);
@@ -1359,8 +1318,11 @@
           ${isAdm ? `<button type="button" id="fbMigrateBtn">☁️ Chuyển / Hợp nhất dữ liệu cũ (${total} mục local)</button>` : ''}
         </div>
 
-        <div class="row" style="margin-top:10px">
-          <button type="button" class="secondary" id="admExportJson">📥 Sao lưu JSON thiết bị</button>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary" id="admExportJson">📥 Sao lưu JSON</button>
+          <label class="secondary" style="padding:7px 12px;border:1px solid var(--swm-border);border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:4px">
+            📤 Khôi phục JSON<input id="admImportJsonInput" type="file" accept=".json,application/json" hidden>
+          </label>
           ${preBak && preBak.stores ? '<button type="button" class="secondary" id="fbRestorePreBak">♻️ Khôi phục backup trước Migration</button>' : ''}
         </div>
 
@@ -1490,6 +1452,37 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
       SWM.toast('Đã tải xuống bản sao lưu JSON ♡', 'ok');
+    };
+
+    const impIn = adminDlg.querySelector('#admImportJsonInput');
+    if (impIn) impIn.onchange = async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || !parsed.stores || typeof parsed.stores !== 'object') {
+          throw new Error('File JSON không đúng định dạng sao lưu StudywithMinYeol.');
+        }
+        const allowedKeys = new Set(ALL_ARRAY_KEYS.concat(ALL_META_KEYS));
+        const validEntries = Object.entries(parsed.stores).filter(([k, v]) => allowedKeys.has(k) && typeof v === 'string');
+        if (!validEntries.length) throw new Error('Không tìm thấy kho dữ liệu hợp lệ trong file backup.');
+        if (!confirm(`Khôi phục ${validEntries.length} kho dữ liệu từ bản sao lưu lúc ${parsed.exportedAt || 'không rõ'}?\n(Hệ thống sẽ tự lưu bản dự phòng trước khi khôi phục.)`)) return;
+        // Safety rollback snapshot before overwriting localStorage
+        const rollbackSnap = {};
+        ALL_ARRAY_KEYS.concat(ALL_META_KEYS).forEach(k => {
+          const raw = rawGetItem.call(localStorage, k);
+          if (raw != null) rollbackSnap[k] = raw;
+        });
+        rawSetItem.call(localStorage, 'swmPreRestoreRollbackV1', JSON.stringify({ backedUpAt: new Date().toISOString(), stores: rollbackSnap }));
+        isApplyingCloud = true;
+        validEntries.forEach(([k, v]) => rawSetItem.call(localStorage, k, v));
+        isApplyingCloud = false;
+        SWM.toast(`Đã khôi phục ${validEntries.length} kho dữ liệu từ backup — đang tải lại trang ♡`, 'ok');
+        setTimeout(() => location.reload(), 600);
+      } catch (err) {
+        SWM.toast('Lỗi khôi phục backup: ' + err.message, 'err');
+      }
+      e.target.value = '';
     };
 
     const bakBtn = adminDlg.querySelector('#fbRestorePreBak');
