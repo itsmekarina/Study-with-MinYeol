@@ -51,16 +51,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Strict single-admin access for writing to the Shared Public Master Database:
-    // requires an authenticated, email-verified user who either has the custom
-    // `admin: true` claim or matches the owner's verified email address.
-    // Optional hardening: once you have your Firebase Auth UID, you can tighten
-    // this further by adding `&& request.auth.uid == '<ADMIN_UID>'`.
+    // Strict single-admin access for the Shared Public Master Database.
+    // Only the owner's exact Firebase Auth UID and verified email may write.
+    // Custom admin claims on other accounts do not grant access.
     function isAdmin() {
       return isAuthenticated() &&
-             request.auth.token.email_verified == true &&
-             (('admin' in request.auth.token && request.auth.token.admin == true) ||
-              request.auth.token.email == 'maithuatwork@gmail.com');
+             request.auth.uid == 'yrYMGSkXXVV4svPgCTxf1d5qWg33' &&
+             request.auth.token.email == 'maithuatwork@gmail.com' &&
+             request.auth.token.email_verified == true;
     }
 
     // Strict single-owner access for legacy personal Firebase Spark Plan data:
