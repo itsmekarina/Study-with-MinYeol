@@ -1,5 +1,5 @@
 /* StudywithMinYeol PWA Service Worker — Safe Static Shell Cache & Versioned Updates */
-const SWM_CACHE = 'sm-v36';
+const SWM_CACHE = 'sm-v37';
 const APP_SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const APP_SHELL = [
   './js/swm-importer.js',
   './js/swm-dashboard.js',
   './js/swm-vocab-fc.js',
+  './js/swm-vocab-enrich.js',
   './js/swm-tts.js',
   './js/swm-vocab-hub.js',
   './js/swm-reading-annotations.js',

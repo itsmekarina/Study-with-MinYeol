@@ -180,14 +180,16 @@ nav#nav::-webkit-scrollbar-thumb { background: var(--swm-border); border-radius:
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--swm-muted);
-  padding: 10px 10px 4px;
+  padding: 10px 12px 4px;
   margin-top: 2px;
+  text-align: left;
 }
 .nav-group:first-child { padding-top: 2px; margin-top: 0; }
 
 nav#nav button {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
   width: 100%;
   padding: 9px 12px;
@@ -200,6 +202,14 @@ nav#nav button {
   text-align: left;
   box-shadow: none;
   transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+nav#nav button > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 nav#nav button:hover {
   background: var(--accent-tint);
