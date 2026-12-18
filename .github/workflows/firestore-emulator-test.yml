@@ -1,0 +1,41 @@
+name: Firestore Emulator Security & Sync Audit (sm-v34)
+
+on:
+  push:
+    branches:
+      - sm-v34
+  pull_request:
+    branches:
+      - sm-v34
+  workflow_dispatch:
+
+jobs:
+  firestore-emulator-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sm-v34
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21 (required by Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install test dependencies & firebase-tools
+        run: |
+          npm --prefix tests install --no-audit --no-fund
+          npm install -g firebase-tools
+
+      - name: Run Firestore Emulator Tests against firestore.rules
+        run: |
+          firebase emulators:exec \
+            --config tests/firebase.emulator.json \
+            --project demo-studywithminyeol \
+            --only firestore \
+            "npm --prefix tests test"
