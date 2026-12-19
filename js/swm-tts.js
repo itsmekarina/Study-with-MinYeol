@@ -315,6 +315,36 @@
 
   function clearActiveIndicator() {
     if (activeBtnEl) { activeBtnEl.classList.remove('swm-speaking'); activeBtnEl = null; }
+    hideFloatingStopBar();
+  }
+
+  let floatingStopBar = null;
+  function ensureFloatingStopBar() {
+    if (floatingStopBar || !document.body) return floatingStopBar;
+    const bar = document.createElement('div');
+    bar.id = 'swmTtsStopBar';
+    bar.className = 'swm-tts-stop-bar hidden';
+    bar.innerHTML = `<span class="swm-tts-stop-lbl">🔊 Đang đọc…</span><button type="button" class="swm-tts-stop-btn" id="swmTtsStopNowBtn">⏹ Dừng</button>`;
+    document.body.appendChild(bar);
+    bar.querySelector('#swmTtsStopNowBtn').onclick = () => {
+      stop();
+      document.querySelectorAll('audio').forEach(a => { try { a.pause(); a.currentTime = 0; } catch (_) {} });
+    };
+    floatingStopBar = bar;
+    return bar;
+  }
+  function showFloatingStopBar(preview) {
+    const bar = ensureFloatingStopBar();
+    if (!bar) return;
+    const lbl = bar.querySelector('.swm-tts-stop-lbl');
+    if (lbl) {
+      const clean = String(preview || '').replace(/\s+/g, ' ').trim();
+      lbl.textContent = clean ? `🔊 ${clean.slice(0, 34)}${clean.length > 34 ? '…' : ''}` : '🔊 Đang đọc…';
+    }
+    bar.classList.remove('hidden');
+  }
+  function hideFloatingStopBar() {
+    if (floatingStopBar) floatingStopBar.classList.add('hidden');
   }
 
   function safeCancelSynthesis() {
@@ -460,6 +490,7 @@
       };
       try {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        showFloatingStopBar(sent);
         startWatchdog();
         window.speechSynthesis.speak(u);
       } catch (err) {
@@ -948,6 +979,7 @@
       };
       try {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        showFloatingStopBar(sent);
         startWatchdog();
         window.speechSynthesis.speak(u);
       } catch (_) {

@@ -15,10 +15,8 @@
       items: [
         { view: 'library',   label: 'Kho từ vựng',           icon: 'vocab' },
         { view: 'samples',   label: 'Kho Bài Mẫu (Samples)', icon: 'journal' },
-        { view: 'reading',   label: 'IELTS Reading',         icon: 'journal', pmode: 'reading' },
-        { view: 'reading',   label: 'IELTS Listening',  icon: 'headphones', pmode: 'listening' },
-        { view: 'reading',   label: 'Dictation Center', icon: 'headphones', pmode: 'dictation' },
-        { view: 'review',    label: 'Flashcard',        icon: 'layers', badgeId: 'dueBadge' },
+        { view: 'reading',   label: 'IELTS',                 icon: 'grad', pmode: 'exercises' },
+        { view: 'review',    label: 'Flashcard',             icon: 'layers', badgeId: 'dueBadge' },
         { view: 'dictation', label: 'YouTube Dictation',icon: 'headphones' },
         { view: 'tracker',   label: 'IELTS Tracker',  icon: 'chart' },
         { view: 'chinese',   label: 'Chinese · HSK',  icon: 'languages' },
@@ -177,10 +175,8 @@
       title: '🎯 LUYỆN IELTS',
       open: true,
       items: [
-        { view: 'reading',   label: 'IELTS Reading',       icon: 'journal',    pmode: 'reading' },
-        { view: 'reading',   label: 'IELTS Listening',     icon: 'headphones', pmode: 'listening' },
-        { view: 'reading',   label: 'Dictation Center',    icon: 'headphones', pmode: 'dictation' },
-        { view: 'tracker',   label: 'IELTS Tracker',       icon: 'grad' },
+        { view: 'reading',   label: 'IELTS (Reading · Listening · Bài tập)', icon: 'grad', pmode: 'exercises' },
+        { view: 'tracker',   label: 'IELTS Tracker',       icon: 'chart' },
         { view: 'tracker',   label: 'IELTS Question Bank', icon: 'grad',       bank: true },
         { view: 'blog',      label: 'Blog & IELTS Notes',  icon: 'journal' },
         { view: 'dictation', label: 'YouTube Dictation',   icon: 'headphones' }

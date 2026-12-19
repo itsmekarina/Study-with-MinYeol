@@ -16,7 +16,7 @@
   const IDB_NAME = 'swmListeningAudioDb';
   const IDB_STORE = 'files';
 
-  let workspaceMode = 'reading'; // 'reading' | 'listening' | 'dictation' | 'history'
+  let workspaceMode = 'exercises'; // 'exercises' | 'qbank' | 'reading' | 'listening' | 'dictation' | 'tips' | 'history'
   let activeTestId = '';
   let activePartIdx = 0; // 0..3 (Part 1..4) or -1 (Full Test audio)
   let revealAnswers = false;
@@ -378,8 +378,8 @@
     const audioMeta = isFull ? test.fullAudioMeta : part.audioMeta;
     const idbRec = audioMeta ? await idbGetAudio(audioKey) : null;
 
-    revokeUrl(activeAudioUrl);
-    activeAudioUrl = (idbRec && idbRec.blob) ? URL.createObjectURL(idbRec.blob) : '';
+    if (activeAudioUrl && activeAudioUrl.startsWith('blob:')) revokeUrl(activeAudioUrl);
+    activeAudioUrl = (idbRec && idbRec.blob) ? URL.createObjectURL(idbRec.blob) : ((!isFull && part && part.staticAudioUrl) ? part.staticAudioUrl : '');
 
     body.innerHTML = `
       <div class="panel" style="margin-bottom:12px">
@@ -661,8 +661,8 @@
       const key = p && p.audioMeta ? `${curLst.id}__${p.partId}` : (curLst.fullAudioMeta ? `${curLst.id}__full` : '');
       lstAudioMeta = (p && p.audioMeta) || curLst.fullAudioMeta || null;
       lstAudioRecord = key ? await idbGetAudio(key) : null;
-      revokeUrl(dcAudioUrl);
-      dcAudioUrl = (lstAudioRecord && lstAudioRecord.blob) ? URL.createObjectURL(lstAudioRecord.blob) : '';
+      if (dcAudioUrl && dcAudioUrl.startsWith('blob:')) revokeUrl(dcAudioUrl);
+      dcAudioUrl = (lstAudioRecord && lstAudioRecord.blob) ? URL.createObjectURL(lstAudioRecord.blob) : ((p && p.staticAudioUrl) ? p.staticAudioUrl : '');
       const rawTr = (p && p.transcriptText) ? p.transcriptText.trim() : '';
       if (rawTr) {
         const sents = window.SWM_TTS ? SWM_TTS.splitIntoSentences(rawTr) : [rawTr];
@@ -962,14 +962,22 @@
 
     const rdCnt = window.SWM_READING ? SWM_READING.getReadings().length : 0;
     const lstCnt = getListeningTests().length;
+    const exCnt = window.SWM_IELTS_EXERCISES ? (typeof SWM_IELTS_EXERCISES.getCount === 'function' ? SWM_IELTS_EXERCISES.getCount() : SWM_IELTS_EXERCISES.count) : 0;
+    const qbCnt = window.SWM_QUESTION_BANK ? SWM_QUESTION_BANK.count : 0;
     const histCnt = getHistory().length;
+
+    // Hide empty IELTS tabs cleanly so the workspace stays uncluttered
+    if (workspaceMode === 'history' && histCnt === 0) workspaceMode = 'exercises';
 
     const modeBarHtml = `
       <div class="swm-practice-switcher" id="swmPracticeBar">
-        <button type="button" class="swm-vhub-tab ${workspaceMode === 'reading' ? 'active' : ''}" data-pmode="reading">📖 Reading <span class="swm-tab-cnt">${rdCnt}</span></button>
-        <button type="button" class="swm-vhub-tab ${workspaceMode === 'listening' ? 'active' : ''}" data-pmode="listening">🎧 Listening <span class="swm-tab-cnt">${lstCnt}</span></button>
-        <button type="button" class="swm-vhub-tab ${workspaceMode === 'dictation' ? 'active' : ''}" data-pmode="dictation">✍️ Dictation Center</button>
-        <button type="button" class="swm-vhub-tab ${workspaceMode === 'history' ? 'active' : ''}" data-pmode="history">📊 Practice History <span class="swm-tab-cnt">${histCnt}</span></button>
+        <button type="button" class="swm-vhub-tab ${workspaceMode === 'exercises' ? 'active' : ''}" data-pmode="exercises">📚 Kho Bài Tập <span class="swm-tab-cnt">${exCnt}</span></button>
+        <button type="button" class="swm-vhub-tab ${workspaceMode === 'qbank' ? 'active' : ''}" data-pmode="qbank">❓ Question Bank <span class="swm-tab-cnt">${qbCnt}</span></button>
+        ${rdCnt > 0 ? `<button type="button" class="swm-vhub-tab ${workspaceMode === 'reading' ? 'active' : ''}" data-pmode="reading">📖 Reading <span class="swm-tab-cnt">${rdCnt}</span></button>` : ''}
+        ${lstCnt > 0 ? `<button type="button" class="swm-vhub-tab ${workspaceMode === 'listening' ? 'active' : ''}" data-pmode="listening">🎧 Listening <span class="swm-tab-cnt">${lstCnt}</span></button>` : ''}
+        <button type="button" class="swm-vhub-tab ${workspaceMode === 'dictation' ? 'active' : ''}" data-pmode="dictation">✍️ Dictation</button>
+        <button type="button" class="swm-vhub-tab ${workspaceMode === 'tips' ? 'active' : ''}" data-pmode="tips">🎯 IELTS Tips</button>
+        ${histCnt > 0 ? `<button type="button" class="swm-vhub-tab ${workspaceMode === 'history' ? 'active' : ''}" data-pmode="history">📊 History <span class="swm-tab-cnt">${histCnt}</span></button>` : ''}
       </div>
     `;
 
@@ -979,7 +987,10 @@
     } else {
       root.innerHTML = modeBarHtml + '<div id="swmPracticeBody"></div>';
       const body = root.querySelector('#swmPracticeBody');
-      if (workspaceMode === 'listening') renderListeningMode(body);
+      if (workspaceMode === 'exercises' && window.SWM_IELTS_EXERCISES) SWM_IELTS_EXERCISES.renderExercises(body);
+      else if (workspaceMode === 'qbank' && window.SWM_QUESTION_BANK) SWM_QUESTION_BANK.renderQuestionBank(body);
+      else if (workspaceMode === 'tips' && window.SWM_IELTS_EXERCISES) SWM_IELTS_EXERCISES.renderIeltsTipsTab(body);
+      else if (workspaceMode === 'listening') renderListeningMode(body);
       else if (workspaceMode === 'dictation') renderDictationCenter(body);
       else if (workspaceMode === 'history') renderUnifiedHistory(body);
     }
@@ -1000,6 +1011,18 @@
   window.SWM_IELTS_PRACTICE = {
     openMode(mode) {
       workspaceMode = mode || 'reading';
+      if (typeof setView === 'function') setView('reading');
+      renderWorkspace();
+    },
+    openDictationForListening(testId, partIdx = 0) {
+      dcSource = 'listening';
+      dcListeningId = testId || '';
+      dcPartIdx = Number(partIdx) || 0;
+      dcInput = '';
+      dcReveal = false;
+      dcResult = null;
+      dcStartMs = Date.now();
+      workspaceMode = 'dictation';
       if (typeof setView === 'function') setView('reading');
       renderWorkspace();
     },

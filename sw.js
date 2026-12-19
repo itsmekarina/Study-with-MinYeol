@@ -1,5 +1,5 @@
 /* StudywithMinYeol PWA Service Worker — Safe Static Shell Cache & Versioned Updates */
-const SWM_CACHE = 'sm-v41';
+const SWM_CACHE = 'sm-v44';
 const APP_SHELL = [
   './',
   './index.html',
@@ -22,6 +22,10 @@ const APP_SHELL = [
   './js/swm-reading-annotations.js',
   './js/swm-reading-questions.js',
   './js/swm-reading.js',
+  './js/swm-pathways-curriculum.js',
+  './js/swm-question-bank.js',
+  './js/swm-sb-exercises.js',
+  './js/swm-ielts-exercises.js',
   './js/swm-ielts-practice.js',
   './js/swm-centers.js',
   './js/swm-dictation.js',
@@ -31,6 +35,8 @@ const APP_SHELL = [
   './js/swm-blog-paraphrases-100.js',
   './js/swm-blog-writing-templates.js',
   './js/swm-ielts-knowledge-pack.js',
+  './js/swm-pathways-data.js',
+  './js/swm-pathways-vocab-full.js',
   './js/swm-samples.js',
   './images/blog-100-paraphrases.svg',
   './images/blog-writing-task2-templates.svg',

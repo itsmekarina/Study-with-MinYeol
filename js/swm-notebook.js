@@ -1149,6 +1149,87 @@
     if (!paraFcDlg.open) paraFcDlg.showModal();
   }
 
+  // ===== Filterable IELTS Tips Table (Listening / Reading / Writing / Speaking) =====
+  let tipsSkillTab = ''; // '' | 'Listening' | 'Reading' | 'Writing' | 'Speaking'
+
+  function tipSkillBucket(skill) {
+    const s = String(skill || '').toLowerCase();
+    if (s.includes('listen')) return 'Listening';
+    if (s.includes('read')) return 'Reading';
+    if (s.includes('writ')) return 'Writing';
+    if (s.includes('speak')) return 'Speaking';
+    return 'General';
+  }
+
+  function renderTipsTable(filtered) {
+    // Only keep IELTS Tips that actually have a guide / steps / content (hide empty rows)
+    const valid = filtered.filter(u => {
+      const r = u.raw || {};
+      return String(r.steps || r.explanation || r.content || u.body || '').trim().length > 0;
+    });
+    const buckets = [
+      { k: '', label: '📚 Tất cả', cnt: valid.length },
+      { k: 'Listening', label: '🎧 Listening', cnt: valid.filter(u => tipSkillBucket(u.skill) === 'Listening').length },
+      { k: 'Reading',   label: '📖 Reading',   cnt: valid.filter(u => tipSkillBucket(u.skill) === 'Reading').length },
+      { k: 'Writing',   label: '✍️ Writing',   cnt: valid.filter(u => tipSkillBucket(u.skill) === 'Writing').length },
+      { k: 'Speaking',  label: '🗣️ Speaking',  cnt: valid.filter(u => tipSkillBucket(u.skill) === 'Speaking').length }
+    ];
+    const shown = tipsSkillTab ? valid.filter(u => tipSkillBucket(u.skill) === tipsSkillTab) : valid;
+    const rowsHtml = shown.map(u => {
+      const r = u.raw || {};
+      const bk = tipSkillBucket(u.skill);
+      const badgeEmo = { Listening: '🎧', Reading: '📖', Writing: '✍️', Speaking: '🗣️', General: '🎯' }[bk] || '🎯';
+      const steps = (r.steps || r.explanation || r.content || u.body || '').trim();
+      const ex = (r.example || r.teacherNotes || '').trim();
+      return `
+        <tr class="${u.learned ? 'is-learned' : ''}">
+          <td class="swm-para-col-main">
+            <span class="pill sentence" style="font-size:11px">${badgeEmo} ${esc(bk)}</span>
+            <div style="font-weight:800;font-size:13.5px;margin-top:4px;color:var(--ink)">${esc(r.strategy || u.title)}</div>
+            ${r.questionType ? `<div class="small" style="color:var(--accent);font-weight:600;margin-top:2px">🎯 ${esc(r.questionType)}</div>` : ''}
+          </td>
+          <td class="swm-para-col-syns">
+            <div style="font-size:13px;line-height:1.55;color:var(--ink)">${esc(steps || '—')}</div>
+            ${ex ? `<div class="swm-para-nuance-mobile"><div class="swm-para-ex">💡 ${esc(ex)}</div></div>` : ''}
+          </td>
+          <td class="swm-para-col-nuance">
+            ${ex ? `<div class="swm-para-nuance-box">💡 ${esc(ex)}</div>` : '<span class="swm-para-empty">—</span>'}
+          </td>
+          <td class="swm-para-acts">
+            <div class="swm-para-act-row">
+              <button type="button" class="icon" data-nb-act="fav:${esc(u.id)}" title="Yêu thích">${u.favorite ? '⭐' : '☆'}</button>
+              <button type="button" class="icon" data-nb-act="learned:${esc(u.id)}" title="Đã nắm vững">${u.learned ? '✅' : '○'}</button>
+              <button type="button" class="icon" data-nb-act="edit:${esc(u.id)}" title="Sửa Tip">✎</button>
+              <button type="button" class="icon" data-nb-act="del:${esc(u.id)}" title="Xóa Tip">🗑</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div class="chips" style="margin:6px 0 10px">
+        ${buckets.map(b => `<button type="button" class="${tipsSkillTab === b.k ? 'soft' : 'secondary'}" data-tips-skill="${b.k}">${b.label} <b>${b.cnt}</b></button>`).join('')}
+        <button type="button" id="nbAddTipBtn" style="margin-left:auto">＋ Thêm IELTS Tip</button>
+      </div>
+      ${shown.length ? `
+        <div class="swm-para-table-wrap">
+          <table class="swm-para-table swm-para-responsive">
+            <thead>
+              <tr>
+                <th class="swm-para-th-main" style="width:26%">Kỹ năng &amp; Tên chiến thuật</th>
+                <th class="swm-para-th-syns" style="width:38%">Hướng dẫn cách làm phòng thi</th>
+                <th class="swm-para-th-nuance" style="width:24%">💡 Dấu hiệu / Ví dụ</th>
+                <th class="swm-para-th-acts" style="width:12%">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      ` : '<div class="empty">Chưa có IELTS Tip nào cho kỹ năng này. Bấm “＋ Thêm IELTS Tip” để bổ sung nhé ♡</div>'}
+    `;
+  }
+
   function renderNotebook() {
     const el = document.getElementById('notebookView');
     if (!el) return;
@@ -1239,8 +1320,10 @@
           </div>
           ${fType === 'paraphrase'
             ? renderParaphraseTable(filtered)
-            : `<div class="small" style="margin-bottom:8px">Hiển thị <b>${filtered.length}</b> / ${all.length} ghi chú tổng hợp (Vocabulary, Sentence, Ideas, Writing, Speaking, Tips, Grammar, Dictation).</div>
-               ${filtered.length ? filtered.slice(0, 60).map(renderNoteCard).join('') : '<div class="empty">Không tìm thấy ghi chú phù hợp. Bấm “＋ Quick Add Note” để lưu kiến thức mới nhé ♡</div>'}`
+            : fType === 'tips'
+              ? renderTipsTable(filtered)
+              : `<div class="small" style="margin-bottom:8px">Hiển thị <b>${filtered.length}</b> / ${all.length} ghi chú tổng hợp (Vocabulary, Sentence, Ideas, Writing, Speaking, Tips, Grammar, Dictation).</div>
+                 ${filtered.length ? filtered.slice(0, 60).map(renderNoteCard).join('') : '<div class="empty">Không tìm thấy ghi chú phù hợp. Bấm “＋ Quick Add Note” để lưu kiến thức mới nhé ♡</div>'}`
           }
         </div>
       `;
@@ -1277,6 +1360,9 @@
     }
     const pst = e.target.closest('[data-para-subtab]');
     if (pst) { paraSubTab = pst.dataset.paraSubtab; renderNotebook(); return; }
+    const tsBtn = e.target.closest('[data-tips-skill]');
+    if (tsBtn) { tipsSkillTab = tsBtn.dataset.tipsSkill; renderNotebook(); return; }
+    if (e.target.id === 'nbAddTipBtn') { openQuickAddModal('tips'); return; }
     if (e.target.id === 'nbAddParaBtn') { openQuickAddModal('paraphrase', { type: 'paraphrase', paraGroup: 'vocab' }); return; }
     if (e.target.id === 'nbAddExamParaBtn') { openQuickAddModal('paraphrase', { type: 'paraphrase', paraGroup: 'exam' }); return; }
     if (e.target.id === 'nbParaFcSyn') { openParaphraseFlashcardModal(lastVocabParaphrases, 'syn'); return; }

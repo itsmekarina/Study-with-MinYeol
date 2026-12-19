@@ -1701,3 +1701,70 @@ header .brand:hover{opacity:.86}
 .swm-blog-float-back { pointer-events: auto; width: 38px; height: 38px; padding: 0; border-radius: 999px; border: 1.5px solid var(--line, #F2D6DC); background: rgba(255, 251, 252, .92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: var(--accent, #A52A42); font-size: 18px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(165, 42, 66, .14); transition: transform .12s, background .15s; }
 .swm-blog-float-back:hover { background: var(--soft, #FCEBED); transform: scale(1.06); }
 .swm-blog-bottom-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; padding-top: 14px; border-top: 1.5px dashed var(--line, #F2D6DC); }
+
+/* ===== sm-v42: Interactive IELTS Exercise Bank & Filterable IELTS Tips Table ===== */
+.swm-ex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.swm-ex-card { display: flex; flex-direction: column; background: var(--card, #fff); border: 1.5px solid var(--line, #F2D6DC); border-radius: 16px; padding: 14px; box-shadow: 0 3px 12px rgba(165, 42, 66, .04); transition: transform .12s, border-color .15s; }
+.swm-ex-card:hover { border-color: var(--accent, #A52A42); transform: translateY(-1px); }
+.swm-ex-weak-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 9px 12px; background: #FFF5F5; border: 1.5px solid #FECACA; border-radius: 12px; font-size: 12.5px; }
+.swm-ex-split { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.swm-ex-timer { display: inline-flex; align-items: center; gap: 5px; background: var(--soft, #FCEBED); border: 1.5px solid var(--line, #F2D6DC); border-radius: 999px; padding: 4px 10px; font-size: 13.5px; color: var(--accent, #A52A42); }
+.swm-ex-audio-box { background: #FFF9FA; border: 1.5px solid var(--line, #F2D6DC); border-radius: 12px; padding: 9px 12px; }
+.swm-ex-hl-bar { background: #FDFBFF; border: 1px dashed var(--line, #E5D4EC); border-radius: 12px; padding: 8px 12px; }
+.swm-ex-passage { font-size: 14.5px; line-height: 1.8; color: var(--ink); user-select: text; -webkit-user-select: text; }
+.swm-ex-passage p { margin: 0 0 11px; }
+.swm-ex-mark { padding: 1px 3px; border-radius: 4px; color: #111827; }
+.swm-ex-guide-item { background: #FFFDFD; border: 1px solid var(--line, #F2D6DC); border-radius: 10px; padding: 7px 10px; font-size: 13px; }
+.swm-ex-qcard { background: #FFFDFD; border: 1.5px solid var(--line, #F2D6DC); border-radius: 14px; padding: 12px; }
+.swm-ex-qcard.is-ok { border-color: #86EFAC; background: #F0FDF4; }
+.swm-ex-qcard.is-wrong { border-color: #FCA5A5; background: #FEF2F2; }
+.swm-ex-opt { display: flex; align-items: flex-start; gap: 8px; padding: 7px 11px; border-radius: 10px; border: 1.5px solid var(--line, #F2D6DC); background: #fff; cursor: pointer; font-size: 13.5px; line-height: 1.45; }
+.swm-ex-opt input { width: auto; margin-top: 3px; }
+.swm-ex-opt.selected { border-color: var(--accent, #A52A42); background: var(--soft, #FCEBED); font-weight: 600; }
+.swm-ex-gap-in { width: 100%; max-width: 300px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid var(--line, #F2D6DC); font-size: 14px; }
+.swm-ex-explain { margin-top: 10px; padding: 9px 11px; background: rgba(255,255,255,.88); border-radius: 10px; border: 1px solid var(--line, #E5E7EB); }
+.swm-ex-score-banner { background: linear-gradient(135deg, #F0FDF4 0%, #F5F3FF 100%); border: 1.5px solid #86EFAC; }
+
+/* Filterable IELTS Tips Table */
+.swm-table-wrap { width: 100%; overflow-x: auto; border: 1.5px solid var(--line, #F2D6DC); border-radius: 14px; background: var(--card, #fff); }
+.swm-tips-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13.5px; }
+.swm-tips-table thead th { background: var(--soft, #FCEBED); color: var(--accent, #A52A42); font-weight: 800; font-size: 12.2px; padding: 10px 12px; border-bottom: 1.5px solid var(--line, #F2D6DC); }
+.swm-tips-table tbody td { padding: 10px 12px; border-bottom: 1px solid var(--line, #F5E6EA); vertical-align: top; word-break: break-word; }
+.swm-tips-table tbody tr:last-child td { border-bottom: 0; }
+.swm-tips-table tbody tr:hover { background: rgba(252, 235, 237, .28); }
+.swm-sk-pill { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.swm-sk-listening { background: #EDE9FE; color: #6D28D9; }
+.swm-sk-reading { background: #DCFCE7; color: #166534; }
+.swm-sk-writing { background: #FEF3C7; color: #92400E; }
+.swm-sk-speaking { background: #FCE7F3; color: #9D174D; }
+
+@media (max-width: 860px) {
+  .swm-ex-grid, .swm-ex-split { grid-template-columns: 1fr; }
+  .swm-hide-sm { display: none; }
+  .swm-tips-table thead th, .swm-tips-table tbody td { padding: 8px 9px; font-size: 12.5px; }
+}
+
+/* ===== sm-v43: Global TTS Floating Stop Bar, Question Bank & 10-Unit Curriculum ===== */
+.swm-tts-stop-bar { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); z-index: 95; display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 999px; background: rgba(30, 27, 36, .92); color: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .22); font-size: 13px; max-width: calc(100vw - 28px); }
+.swm-tts-stop-bar.hidden { display: none !important; }
+.swm-tts-stop-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.swm-tts-stop-btn { background: #EF4444; color: #fff; border: 0; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+.swm-tts-stop-btn:hover { background: #DC2626; }
+.swm-qb-list, .swm-cur-list { display: flex; flex-direction: column; gap: 10px; }
+.swm-qb-card, .swm-cur-card { background: var(--card, #fff); border: 1.5px solid var(--line, #F2D6DC); border-radius: 15px; padding: 13px 14px; }
+.swm-cur-card.is-open { border-color: var(--accent, #A52A42); box-shadow: 0 4px 14px rgba(165, 42, 66, .08); }
+.swm-qb-ta { width: 100%; border-radius: 10px; border: 1.5px solid var(--line, #F2D6DC); padding: 8px 10px; font-size: 13.5px; line-height: 1.5; background: #FFFDFD; }
+.swm-qb-ans-box { background: #F0FDF4; border: 1.5px solid #BBF7D0; border-radius: 12px; padding: 10px 12px; }
+.swm-sk-review { background: #E0E7FF; color: #3730A3; }
+
+/* ===== sm-v44: Study4 / eStudyMe Word Bank, Question Palette & Auth Gate ===== */
+.swm-wb-box { background: #F0F7FF; border: 1.5px solid #BFDBFE; border-radius: 14px; padding: 10px 12px; }
+.swm-wb-chip { background: #FFFFFF; color: #1D4ED8; border: 1.5px solid #93C5FD; border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all .12s; }
+.swm-wb-chip:hover:not(:disabled) { background: #1D4ED8; color: #FFFFFF; border-color: #1D4ED8; transform: translateY(-1px); }
+.swm-wb-chip.is-used { opacity: .45; text-decoration: line-through; }
+.swm-qpal-bar { display: flex; flex-wrap: wrap; gap: 5px; }
+.swm-qpal-dot { width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line, #E5D4EC); background: #fff; color: var(--ink); font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.swm-qpal-dot.is-ans { background: #7C3AED; border-color: #7C3AED; color: #fff; }
+.swm-qpal-dot.is-ok { background: #16A34A; border-color: #16A34A; color: #fff; }
+.swm-qpal-dot.is-wrong { background: #DC2626; border-color: #DC2626; color: #fff; }
+.swm-ex-auth-gate { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #FFFBEB; border: 1.5px solid #FDE68A; border-radius: 12px; padding: 9px 12px; font-size: 12.8px; color: #78350F; }
