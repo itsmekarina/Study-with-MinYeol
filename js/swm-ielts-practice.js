@@ -429,7 +429,7 @@
         ${audioMeta ? `
           <div class="swm-rd-player" style="margin-bottom:12px">
             <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
-              <div class="small"><b>🎵 File gốc:</b> ${escH(audioMeta.fileName)} · <b>Dung lượng:</b> ${fmtBytes(audioMeta.fileSize)}${audioMeta.durationSec ? ` · <b>Thời lượng:</b> ${fmtClock(audioMeta.durationSec)}` : ''}</div>
+              <div class="small"><b>🎵 File gốc:</b> ${escH(audioMeta.fileName)}${audioMeta.fileSize ? ` · <b>Dung lượng:</b> ${fmtBytes(audioMeta.fileSize)}` : ''}${audioMeta.durationSec ? ` · <b>Thời lượng:</b> ${fmtClock(audioMeta.durationSec)}` : ''}</div>
               <span class="pill">${isFull ? 'Full Test' : `Part ${part.partNumber}`}</span>
             </div>
 

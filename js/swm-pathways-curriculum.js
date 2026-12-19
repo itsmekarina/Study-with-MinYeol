@@ -18,11 +18,41 @@
     const toAdd = [];
     const now = '2026-12-19T13:00:00.000Z';
 
+    const EXTRA_AUDIO_MAP = {
+      'pw-u1-l1':  './audio/pathways/pw-ls-u1-annie.mp3',
+      'pw-u1-l2':  './audio/pathways/pw-ls-u1-l2-explorer.mp3',
+      'pw-u2-l1':  './audio/pathways/pw-ls-u2-memories.mp3',
+      'pw-u2-l2':  './audio/pathways/pw-ls-u2-l2-remember.mp3',
+      'pw-u3-l1':  './audio/pathways/pw-ls-u3-marketing.mp3',
+      'pw-u3-l2':  './audio/pathways/pw-ls-u3-l2-design.mp3',
+      'pw-u4-l1':  './audio/pathways/pw-ls-u4-weather.mp3',
+      'pw-u4-l2':  './audio/pathways/pw-ls-u4-l2-sports.mp3',
+      'pw-u5-l1':  './audio/pathways/pw-ls-u5-food.mp3',
+      'pw-u5-l2':  './audio/pathways/pw-ls-u5-l2-uglyfood.mp3',
+      'pw-u6-l1':  './audio/pathways/pw-ls-u6-l1-housing.mp3',
+      'pw-u6-l2':  './audio/pathways/pw-ls-u6-housing.mp3',
+      'pw-u7-l1':  './audio/pathways/pw-ls-u7-body.mp3',
+      'pw-u7-l2':  './audio/pathways/pw-ls-u7-l2-bacteria.mp3',
+      'pw-u8-l1':  './audio/pathways/pw-ls-u8-art.mp3',
+      'pw-u8-l2':  './audio/pathways/pw-ls-u8-l2-jake.mp3',
+      'pw-u9-l1':  './audio/pathways/pw-ls-u9-penguins.mp3',
+      'pw-u9-l2':  './audio/pathways/pw-ls-u9-l2-kariba.mp3',
+      'pw-u10-l1': './audio/pathways/pw-ls-u10-l1-solving.mp3',
+      'pw-u10-l2': './audio/pathways/pw-ls-u10-comm.mp3'
+    };
     let repaired = false;
     cur.forEach(t => {
       if (t && typeof t.title === 'string' && t.title.includes('Lundefined')) {
         t.title = t.title.replace(/U\d+\s+Lundefined/, t.testNumber || 'Pathways');
         repaired = true;
+      }
+      if (t && typeof t.id === 'string' && t.id.startsWith('pw-lst-full-') && Array.isArray(t.parts) && t.parts[0]) {
+        const key = t.id.replace('pw-lst-full-', '');
+        if (EXTRA_AUDIO_MAP[key] && !t.parts[0].staticAudioUrl) {
+          t.parts[0].staticAudioUrl = EXTRA_AUDIO_MAP[key];
+          t.parts[0].audioMeta = { fileName: EXTRA_AUDIO_MAP[key].split('/').pop(), isStatic: true };
+          repaired = true;
+        }
       }
     });
 
@@ -31,6 +61,7 @@
       if (existingIds.has(lstId)) continue;
       // Skip if already seeded by the 3 flagship tests with same title
       if ([...existingTitles].some(t => t.includes(sc.title.toLowerCase().slice(0, 18)))) continue;
+      const aUrl = sc.audioUrl || EXTRA_AUDIO_MAP[sc.id] || '';
       toAdd.push({
         id: lstId,
         source: 'Pathways 3e Level 1',
@@ -43,8 +74,8 @@
           partNumber: 1,
           label: sc.partLabel,
           title: sc.title,
-          staticAudioUrl: sc.audioUrl || '',
-          audioMeta: sc.audioUrl ? { fileName: sc.audioUrl.split('/').pop(), isStatic: true } : null,
+          staticAudioUrl: aUrl,
+          audioMeta: aUrl ? { fileName: aUrl.split('/').pop(), isStatic: true } : null,
           questionsText: `Nghe & luyện Dictation bài ${sc.title} (Pathways Unit ${sc.unit}).`,
           optionsText: '',
           answerKeyText: '',

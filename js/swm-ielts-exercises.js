@@ -404,7 +404,8 @@
 
   // ===== STATE =====
   let activeExId = '';
-  let filterSkill = 'all'; // 'all' | 'Reading' | 'Listening'
+  let filterSkill = 'all'; // 'all' | 'vocab' | 'Reading' | 'Listening'
+  let filterUnit = 'all';
   let filterQType = 'all';
   let curSkillFilter = 'all'; // 'all' | 'Reading' | 'Listening' | 'Writing' | 'Speaking' | 'Review'
   let curUnitFilter = 'all';
@@ -500,7 +501,13 @@
 
   function getAllExercises() {
     const sb = Array.isArray(window.SWM_SB_EXERCISES) ? window.SWM_SB_EXERCISES : [];
-    return [...sb, ...EXERCISES];
+    const extra = Array.isArray(window.SWM_SB_EXTRA_EXERCISES) ? window.SWM_SB_EXTRA_EXERCISES : [];
+    const withUnit = list => list.map(e => {
+      if (e.unit) return e;
+      const m = String(e.unitLabel || '').match(/U(\d+)|Unit\s*(\d+)/i);
+      return m ? { ...e, unit: Number(m[1] || m[2]) } : e;
+    });
+    return [...withUnit(sb), ...withUnit(EXERCISES), ...withUnit(extra)].sort((a, b) => (a.unit || 99) - (b.unit || 99));
   }
 
   // ===== MAIN RENDER =====
@@ -522,6 +529,7 @@
       if (filterSkill === 'vocab' && !e.wordBank) return false;
       else if (filterSkill === 'Reading' && (e.skill !== 'Reading' || !!e.wordBank)) return false;
       else if (filterSkill === 'Listening' && e.skill !== 'Listening') return false;
+      if (filterUnit !== 'all' && String(e.unit || '') !== String(filterUnit)) return false;
       if (filterQType !== 'all' && !e.questionTypes.includes(filterQType)) return false;
       return true;
     });
@@ -533,14 +541,18 @@
       <div class="panel" style="margin-bottom:12px">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0">📚 Kho Bài Tập Student's Book & IELTS (${allEx.length} đề thực hành chuẩn Study4)</h3>
-            <p class="small" style="margin:3px 0 0">Trích xuất nguyên bản từ <b>Pathways 3e Level 1 Student's Book (Units 1–10)</b> · Word Bank điền từ bấm chọn, bảng câu hỏi Study4, đồng hồ bấm giờ, Highlight 4 màu (khi đăng nhập), giải thích chi tiết đúng/sai & tự động lưu Band vào <b>IELTS Tracker</b>.</p>
+            <h3 style="margin:0">📚 Kho Bài Tập</h3>
+            <p class="small" style="margin:3px 0 0">Đủ trọn bộ <b>Units 1–10 Pathways Student's Book (${filtered.length}/${allEx.length} đề)</b> · Trắc nghiệm, Word Bank điền từ, Audio gốc & Dictation · Đăng nhập để làm bài, tính giờ, Highlight 4 màu, xem giải thích chi tiết & lưu Band vào <b>IELTS Tracker</b>.</p>
           </div>
-          <div class="row" style="gap:6px;flex-wrap:wrap">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+            <select id="exUnitSel" class="swm-mini-sel">
+              <option value="all" ${filterUnit === 'all' ? 'selected' : ''}>Tất cả 10 Units</option>
+              ${[1,2,3,4,5,6,7,8,9,10].map(u => `<option value="${u}" ${String(filterUnit) === String(u) ? 'selected' : ''}>Unit ${u}</option>`).join('')}
+            </select>
             <button type="button" class="swm-mini-btn ${filterSkill === 'all' ? 'active' : ''}" data-exsk="all">Tất cả (${allEx.length})</button>
-            <button type="button" class="swm-mini-btn ${filterSkill === 'vocab' ? 'active' : ''}" data-exsk="vocab">📘 Build Vocabulary U1–10 (${cntVocab})</button>
-            <button type="button" class="swm-mini-btn ${filterSkill === 'Reading' ? 'active' : ''}" data-exsk="Reading">📖 Reading Passages (${cntRead})</button>
-            <button type="button" class="swm-mini-btn ${filterSkill === 'Listening' ? 'active' : ''}" data-exsk="Listening">🎧 Listening Audio (${cntList})</button>
+            <button type="button" class="swm-mini-btn ${filterSkill === 'vocab' ? 'active' : ''}" data-exsk="vocab">📘 Build Vocabulary (${cntVocab})</button>
+            <button type="button" class="swm-mini-btn ${filterSkill === 'Reading' ? 'active' : ''}" data-exsk="Reading">📖 Reading (${cntRead})</button>
+            <button type="button" class="swm-mini-btn ${filterSkill === 'Listening' ? 'active' : ''}" data-exsk="Listening">🎧 Listening (${cntList})</button>
           </div>
         </div>
 
@@ -592,6 +604,8 @@
       </div>
     `;
 
+    const uSel = container.querySelector('#exUnitSel');
+    if (uSel) uSel.onchange = e => { filterUnit = e.target.value; renderExercises(container); };
     container.querySelectorAll('[data-exsk]').forEach(b => {
       b.onclick = () => { filterSkill = b.dataset.exsk; renderExercises(container); };
     });
@@ -865,7 +879,7 @@
           `}
 
           <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">
-            <h4 style="margin:0 0 8px;font-size:14px">✨ Highlight Cấu trúc, Collocations & Mẹo trong bài</h4>
+            <h4 style="margin:0 0 8px;font-size:14px">✨ Highlight Keywords, Synonyms/Antonyms, Structures, Idioms & Collocations</h4>
             <div style="display:flex;flex-direction:column;gap:6px">
               ${ex.highlightsGuide.map(g => `
                 <div class="swm-ex-guide-item">
