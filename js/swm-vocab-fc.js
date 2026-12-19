@@ -14,11 +14,12 @@
     hubBar.style.marginBottom = '10px';
     hubBar.innerHTML = `
       <button type="button" class="soft" data-vhub="all">📚 Tất cả</button>
+      <button type="button" class="soft" data-vhub="samples">📄 Kho Bài Mẫu (Samples)</button>
+      <button type="button" class="secondary" data-vhub="paraphrase">🔁 Paraphrases</button>
       <button type="button" class="secondary" data-vhub="colloc">🔗 Collocations</button>
       <button type="button" class="secondary" data-vhub="phrase">💬 Idioms & Cụm</button>
       <button type="button" class="secondary" data-vhub="phrasal">🧩 Phrasal verbs</button>
       <button type="button" class="secondary" data-vhub="confusable">🍳 Dễ nhầm</button>
-      <button type="button" class="secondary" data-vhub="paraphrase">🔁 Paraphrases</button>
       <button type="button" class="secondary" data-vhub="sentences">📝 Example Sentences</button>
       <button type="button" id="vhubFcBtn">🧠 Flashcards</button>
     `;
@@ -36,6 +37,7 @@
       if (!b) return;
       const v = b.dataset.vhub;
       if (v === 'paraphrase' && window.SWMNotebook) { SWMNotebook.openFilterType('paraphrase'); return; }
+      if (v === 'samples' && window.SWMSamples) { SWMSamples.open(); return; }
       if (v === 'sentences' && window.SWMNotebook) { SWMNotebook.openFilterType('sentence'); return; }
       const lk = document.getElementById('libKind');
       const lq = document.getElementById('libSearch');

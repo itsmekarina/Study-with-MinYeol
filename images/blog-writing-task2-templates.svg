@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 310" role="img" aria-label="Bộ 3 Khung Mẫu IELTS Writing Task 2 Toàn Năng">
+  <defs>
+    <linearGradient id="bgW2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCEBED"/>
+      <stop offset="55%" stop-color="#FFF9F7"/>
+      <stop offset="100%" stop-color="#F0FDF4"/>
+    </linearGradient>
+    <filter id="shW2" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#A52A42" flood-opacity="0.09"/>
+    </filter>
+  </defs>
+  <rect width="820" height="310" rx="22" fill="url(#bgW2)" stroke="#F3C6D1" stroke-width="2"/>
+  <text x="410" y="38" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="800" fill="#A52A42">✍️ 3 KHUNG MẪU IELTS WRITING TASK 2 TOÀN NĂNG (BAND 7.5–8.0)</text>
+  <text x="410" y="58" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12.5" fill="#6B5B62">Công thức 4 đoạn chuẩn Simon — Nhìn đề chọn đúng khung, điền ý là viết mượt!</text>
+
+  <!-- Card 1: Outweigh -->
+  <g filter="url(#shW2)">
+    <rect x="24" y="78" width="244" height="206" rx="16" fill="#FFFFFF" stroke="#F4C2CE" stroke-width="1.5"/>
+    <rect x="24" y="78" width="244" height="38" rx="16" fill="#FCEBED"/>
+    <text x="146" y="102" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#A52A42">1. LỢI &amp; HẠI (OUTWEIGH)</text>
+    <text x="40" y="136" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#3B2B30">📌 Mở bài:</text>
+    <text x="40" y="152" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">The debate over [Topic]... benefits</text>
+    <text x="40" y="166" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">far surpass any drawbacks.</text>
+    <text x="40" y="188" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#B45309">⚖️ Body 1 (Nhượng bộ — Hại):</text>
+    <text x="40" y="204" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">Critics argue... One major drawback</text>
+    <text x="40" y="226" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#15803D">🌟 Body 2 (Khẳng định — Lợi):</text>
+    <text x="40" y="242" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">Despite these issues... pivotal role</text>
+    <text x="40" y="266" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#A52A42">🎀 Kết: Chốt Lợi &gt; Hại + Tương lai</text>
+  </g>
+
+  <!-- Card 2: Cause & Solution -->
+  <g filter="url(#shW2)">
+    <rect x="288" y="78" width="244" height="206" rx="16" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="288" y="78" width="244" height="38" rx="16" fill="#EFF6FF"/>
+    <text x="410" y="102" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#1D4ED8">2. NGUYÊN NHÂN &amp; GIẢI PHÁP</text>
+    <text x="304" y="136" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#3B2B30">📌 Mở bài:</text>
+    <text x="304" y="152" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">There is no denying that [Issue]</text>
+    <text x="304" y="166" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">has emerged as a critical challenge.</text>
+    <text x="304" y="188" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#B45309">🔍 Body 1 (Nguyên nhân gốc):</text>
+    <text x="304" y="204" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">The roots of [Issue] can be traced...</text>
+    <text x="304" y="226" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#15803D">🛠️ Body 2 (Giải pháp đồng bộ):</text>
+    <text x="304" y="242" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">To mitigate... governments can...</text>
+    <text x="304" y="266" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#1D4ED8">🎀 Kết: Giải quyết gốc + Bền vững</text>
+  </g>
+
+  <!-- Card 3: Discuss Both Views -->
+  <g filter="url(#shW2)">
+    <rect x="552" y="78" width="244" height="206" rx="16" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1.5"/>
+    <rect x="552" y="78" width="244" height="38" rx="16" fill="#F0FDF4"/>
+    <text x="674" y="102" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#15803D">3. THẢO LUẬN 2 CHIỀU</text>
+    <text x="568" y="136" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#3B2B30">📌 Mở bài:</text>
+    <text x="568" y="152" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">The ongoing debate surrounding...</text>
+    <text x="568" y="166" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">has given rise to two perspectives.</text>
+    <text x="568" y="188" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#6D28D9">💬 Body 1 (Quan điểm 1):</text>
+    <text x="568" y="204" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">Those who support [View 1] argue...</text>
+    <text x="568" y="226" font-family="system-ui,sans-serif" font-size="11.5" font-weight="700" fill="#15803D">✨ Body 2 (Quan điểm 2 — Ưu tiên):</text>
+    <text x="568" y="242" font-family="system-ui,sans-serif" font-size="11" fill="#6B5B62">On the contrary, advocates of...</text>
+    <text x="568" y="266" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#15803D">🎀 Kết: Chốt lập trường cá nhân</text>
+  </g>
+</svg>

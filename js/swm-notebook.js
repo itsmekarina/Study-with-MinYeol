@@ -575,6 +575,78 @@
   function renderNoteCard(u) {
     const t = TYPE_MAP[u.type] || NOTE_TYPES[0];
     const linkedWords = (u.linkedWordIds || []).map(id => items.find(x => x.id === id)).filter(Boolean);
+    const r = u.raw || {};
+    const isIdeaCard = u.origin === 'swmNotes' && (u.type === 'writing' || u.type === 'speaking' || u.type === 'ideas');
+
+    let cardBodyHtml = '';
+    if (u.origin === 'items') {
+      const ipa = (r.pronunciation || '').trim();
+      const mean = (r.meaning || '').trim();
+      const ex = (r.example || '').trim();
+      cardBodyHtml = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <strong class="lnk" data-open="${esc(u.id)}" style="font-size:15.5px">${esc(u.title)}</strong>
+          <button type="button" class="swm-para-spk" data-para-spk="${esc(u.title)}" title="Nghe phát âm ${esc(u.title)}">🔊</button>
+          ${ipa ? `<span class="small" style="color:var(--accent);font-weight:600">${esc(ipa)}</span>` : ''}
+        </div>
+        ${mean ? `<div style="margin-top:4px;font-size:13.5px;color:var(--ink)">🇻🇳 ${esc(mean)}</div>` : ''}
+        ${r.definition ? `<div class="small" style="margin-top:2px">🇬🇧 ${esc(r.definition)}</div>` : ''}
+        ${ex ? `<div class="small" style="margin-top:3px;font-style:italic">💬 ${esc(ex)} <button type="button" class="swm-para-spk" data-para-spk="${esc(ex)}" title="Nghe câu ví dụ" style="width:20px;height:20px;font-size:10px;vertical-align:middle">🔊</button></div>` : ''}
+      `;
+    } else if (isIdeaCard) {
+      const vocabChips = splitCsvList(r.vocab);
+      const enIdea = (r.mainIdea || r.arguments || '').trim();
+      const viExp = (r.explanation || '').trim();
+      const breakdown = (r.ideaBreakdown || '').trim();
+      const promptQ = (r.question && r.question !== u.title) ? r.question : '';
+      const stripHl = s => String(s || '').replace(/\{\{(?:adv|dis|cause|sol)\|([^}]+)\}\}/g, '$1');
+      const renderHl = s => esc(s || '')
+        .replace(/\{\{adv\|([^}]+)\}\}/g, '<mark class="swm-ih swm-ih-adv" title="Lợi ích / Ưu điểm">$1</mark>')
+        .replace(/\{\{dis\|([^}]+)\}\}/g, '<mark class="swm-ih swm-ih-dis" title="Bất lợi / Hậu quả">$1</mark>')
+        .replace(/\{\{cause\|([^}]+)\}\}/g, '<mark class="swm-ih swm-ih-cause" title="Nguyên nhân / Lý do">$1</mark>')
+        .replace(/\{\{sol\|([^}]+)\}\}/g, '<mark class="swm-ih swm-ih-sol" title="Giải pháp / Kết luận">$1</mark>')
+        .replace(/\n/g, '<br>');
+      const cleanSpeakEn = stripHl(enIdea);
+      cardBodyHtml = `
+        <p style="margin-top:6px"><strong style="font-size:15px">${esc(u.title)}</strong></p>
+        ${promptQ ? `<div class="small" style="margin:4px 0 8px;color:var(--muted)">📋 <b>Đề thường gặp:</b> <i>${esc(promptQ)}</i></div>` : ''}
+        ${enIdea ? `
+          <div class="swm-smp-body-grid ${viExp ? 'has-vi' : ''}" style="margin-top:6px">
+            <div class="swm-smp-en-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+                <span class="swm-smp-box-lbl" style="margin:0">🇬🇧 Ý TƯỞNG VIẾT / NÓI (TIẾNG ANH)</span>
+                <button type="button" class="swm-para-spk" data-para-spk="${esc(cleanSpeakEn)}" title="Nghe mẫu tiếng Anh">🔊</button>
+              </div>
+              <div class="swm-smp-text">${renderHl(enIdea)}</div>
+            </div>
+            ${viExp ? `
+              <div class="swm-smp-vi-box">
+                <div class="swm-smp-box-lbl">🇻🇳 DỊCH NGHĨA TIẾNG VIỆT</div>
+                <div class="swm-smp-text">${renderHl(viExp)}</div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+        ${breakdown ? `
+          <div class="swm-idea-analysis">
+            <div class="swm-idea-analysis-hd">🔍 Phân tích mạch ý tưởng:</div>
+            <div class="pre">${esc(breakdown)}</div>
+          </div>
+        ` : ''}
+        ${r.example ? `<div class="small" style="margin-top:6px">💡 ${esc(r.example)}</div>` : ''}
+        ${vocabChips.length ? `
+          <div class="swm-para-chips" style="margin-top:6px">
+            ${vocabChips.map(v => `<button type="button" class="swm-para-chip syn" data-para-spk="${esc(v)}" title="Nghe phát âm">${esc(v)} 🔊</button>`).join('')}
+          </div>
+        ` : ''}
+      `;
+    } else {
+      cardBodyHtml = `
+        <p style="margin-top:6px"><strong>${esc(u.title)}</strong></p>
+        ${u.body ? `<p class="small pre">${esc(u.body.slice(0, 320))}${u.body.length > 320 ? '…' : ''}</p>` : ''}
+      `;
+    }
+
     return `
       <div class="item-card">
         <div class="body">
@@ -584,8 +656,7 @@
             ${u.learned ? '<span class="pill sentence">✓ Learned</span>' : ''}
             ${u.favorite ? '<span class="pill pending">⭐ Favorite</span>' : ''}
           </p>
-          <p style="margin-top:6px"><strong class="${u.origin === 'items' ? 'lnk' : ''}" ${u.origin === 'items' ? `data-open="${esc(u.id)}"` : ''}>${esc(u.title)}</strong></p>
-          ${u.body ? `<p class="small pre">${esc(u.body.slice(0, 320))}${u.body.length > 320 ? '…' : ''}</p>` : ''}
+          ${cardBodyHtml}
           <div class="chips" style="margin-top:6px">
             ${(u.topics || []).map(tp => `<button type="button" class="chip" data-nb-tophub="${esc(tp)}" style="cursor:pointer;padding:2px 9px;font-size:11.5px">🗂 ${esc(tp)}</button>`).join('')}
             ${(u.tags || []).map(tg => `<span class="chip" style="padding:2px 8px;font-size:11px">#${esc(tg)}</span>`).join('')}
@@ -1130,7 +1201,7 @@
     } else {
       const filtered = all.filter(u =>
         (!fQuery || [u.title, u.body, u.source, ...(u.topics || []), ...(u.tags || [])].some(s => String(s || '').toLowerCase().includes(fQuery.toLowerCase()))) &&
-        (fType ? u.type === fType : u.type !== 'paraphrase') &&
+        (fType ? u.type === fType : (u.type !== 'paraphrase' && u.type !== 'sample')) &&
         (!fSkill || u.skill === fSkill) &&
         (!fTopic || (u.topics || []).includes(fTopic)) &&
         (!fTag || (u.tags || []).includes(fTag)) &&

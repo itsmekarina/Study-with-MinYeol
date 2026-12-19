@@ -137,7 +137,7 @@
           return;
         }
         if (name === 'class') {
-          const safeCls = val.split(/\s+/).filter(c => /^(swm-bblk|swm-art)/.test(c)).join(' ');
+          const safeCls = val.split(/\s+/).filter(c => /^(swm-bblk|swm-art|swm-smp|swm-tpl|swm-hl|has-vi)/.test(c)).join(' ');
           if (safeCls) node.setAttribute('class', safeCls);
           else node.removeAttribute('class');
           return;
@@ -751,6 +751,15 @@
       }, 450);
     };
 
+    if (blogTtsMode === 'full' && typeof SWM_TTS.speakTrilingual === 'function') {
+      SWM_TTS.speakTrilingual(seg.text, {
+        rate: blogTtsRate,
+        volume: blogTtsVol,
+        onEnd: finishSeg
+      });
+      return;
+    }
+
     SWM_TTS.speak(seg.text, {
       lang: seg.lang === 'vi' ? 'vi-VN' : 'en',
       rate: blogTtsRate,
@@ -911,14 +920,14 @@
 
       el.innerHTML = `
         <div class="panel">
-          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-            <button type="button" class="secondary" data-bl-mode="list">← Thư viện Blog</button>
-            <div class="row" style="gap:6px;flex-wrap:wrap">
-              <button type="button" class="swm-mini-btn ${b.favorite ? 'active' : ''}" id="blFavBtn">${b.favorite ? '⭐ Yêu thích' : '☆ Yêu thích'}</button>
-              <button type="button" id="blExtractBtn">✨ ANALYZE & EXTRACT LEARNING CONTENT</button>
-              <button type="button" class="secondary" data-bl-edit="${escH(b.id)}">✎ Sửa</button>
-              <button type="button" class="danger" data-bl-del="${escH(b.id)}">Xóa</button>
-            </div>
+          <div class="swm-blog-float-back-wrap">
+            <button type="button" class="swm-blog-float-back" data-bl-mode="list" title="Quay lại Thư viện Blog" aria-label="Quay lại Thư viện Blog">←</button>
+          </div>
+          <div class="row" style="justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;margin:-38px 0 10px 46px">
+            <button type="button" class="swm-mini-btn ${b.favorite ? 'active' : ''}" id="blFavBtn">${b.favorite ? '⭐ Yêu thích' : '☆ Yêu thích'}</button>
+            <button type="button" id="blExtractBtn">✨ ANALYZE & EXTRACT</button>
+            <button type="button" class="secondary" data-bl-edit="${escH(b.id)}">✎ Sửa</button>
+            <button type="button" class="danger" data-bl-del="${escH(b.id)}">Xóa</button>
           </div>
 
           ${b.coverImage && /^https?:\/\//i.test(b.coverImage) ? `<img src="${escH(b.coverImage)}" alt="${escH(b.title)}" class="swm-blog-cover">` : ''}
@@ -943,9 +952,25 @@
             </details>
           ` : ''}
 
+          ${(() => {
+            const DEF_AUDIO = {
+              'blog-ielts-w2-templates-v1': ['./audio/blog-w2-templates.mp3', '🎧 Nghe tóm tắt 3 Khung mẫu (Giọng bản xứ Việt + Anh · ttsforfree)'],
+              'blog-ielts-w2-adv-disadv-v1': ['./audio/blog-w2-adv-disadv.mp3', '🎧 Nghe bài mẫu Free Museums (Giọng bản xứ Việt + Anh · ttsforfree)'],
+              'blog-ielts-100-paraphrases-v1': ['./audio/blog-100-paraphrases.mp3', '🎧 Nghe luyện tam ngữ Anh · Trung · Việt (ttsforfree)']
+            };
+            const aUrl = b.audioUrl || (DEF_AUDIO[b.id] ? DEF_AUDIO[b.id][0] : '');
+            const aLbl = b.audioLabel || (DEF_AUDIO[b.id] ? DEF_AUDIO[b.id][1] : '🎧 Nghe giọng bản xứ AI (ttsforfree — Việt · Anh · Trung)');
+            return aUrl ? `
+            <div class="swm-studio-audio-bar" style="margin-bottom:12px">
+              <span class="swm-studio-audio-lbl">${escH(aLbl)}</span>
+              <audio controls preload="none" src="${escH(aUrl)}" class="swm-studio-audio"></audio>
+            </div>
+          ` : '';
+          })()}
+
           <div class="swm-rd-player" style="margin-bottom:14px">
             <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
-              <strong class="small">🎧 Nghe bài Blog (${blogTtsSegments.length} đoạn)</strong>
+              <strong class="small">🎙️ Đọc trực tiếp từng đoạn — Tự động chuyển giọng 🇻🇳/🇬🇧/🇨🇳 (${blogTtsSegments.length} đoạn)</strong>
               <select id="blTtsModeSel" class="swm-mini-sel">
                 <option value="full" ${blogTtsMode === 'full' ? 'selected' : ''}>Mode 1: Full Article</option>
                 <option value="en" ${blogTtsMode === 'en' ? 'selected' : ''}>Mode 2: English Only</option>
@@ -994,6 +1019,10 @@
               <div class="chips">${relPosts.map(o => `<button type="button" class="chip link" data-bl-read="${escH(o.id)}">${escH(o.title)}</button>`).join('')}</div>
             </div>
           ` : ''}
+          <div class="swm-blog-bottom-bar">
+            <button type="button" class="soft" data-bl-mode="list">← Quay lại Thư viện Blog</button>
+            <button type="button" class="secondary" onclick="window.scrollTo({top:0,behavior:'smooth'})">⬆ Lên đầu bài</button>
+          </div>
         </div>
       `;
 

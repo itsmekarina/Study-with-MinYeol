@@ -13,8 +13,9 @@
     {
       title: 'LANGUAGE LEARNING',
       items: [
-        { view: 'library',   label: 'Kho từ vựng',      icon: 'vocab' },
-        { view: 'reading',   label: 'IELTS Reading',    icon: 'journal', pmode: 'reading' },
+        { view: 'library',   label: 'Kho từ vựng',           icon: 'vocab' },
+        { view: 'samples',   label: 'Kho Bài Mẫu (Samples)', icon: 'journal' },
+        { view: 'reading',   label: 'IELTS Reading',         icon: 'journal', pmode: 'reading' },
         { view: 'reading',   label: 'IELTS Listening',  icon: 'headphones', pmode: 'listening' },
         { view: 'reading',   label: 'Dictation Center', icon: 'headphones', pmode: 'dictation' },
         { view: 'review',    label: 'Flashcard',        icon: 'layers', badgeId: 'dueBadge' },
@@ -43,14 +44,14 @@
   ];
 
   const ALL_VIEWS = [
-    'home', 'blog', 'notebook', 'planner', 'journal', 'library', 'reading', 'review', 'dictation', 'tracker', 'lessons',
+    'home', 'blog', 'notebook', 'samples', 'planner', 'journal', 'library', 'reading', 'review', 'dictation', 'tracker', 'lessons',
     'chinese', 'languages', 'statistics', 'balance', 'quick',
     'inbox', 'explore', 'capture', 'reader', 'settings', 'edit'
   ];
 
   // Ensure all new section containers exist inside <main>
   const foot = document.querySelector('main .foot');
-  const newViewIds = ['blog', 'notebook', 'planner', 'reading', 'dictation', 'tracker', 'chinese', 'languages', 'journal', 'statistics', 'balance'];
+  const newViewIds = ['blog', 'notebook', 'samples', 'planner', 'reading', 'dictation', 'tracker', 'chinese', 'languages', 'journal', 'statistics', 'balance'];
   newViewIds.forEach(v => {
     if (!document.getElementById(v + 'View')) {
       const sec = document.createElement('section');
@@ -188,9 +189,10 @@
     {
       id: 'study',
       title: '📚 KHO HỌC TẬP',
-      open: false,
+      open: true,
       items: [
-        { view: 'notebook',  label: 'Knowledge Base',      icon: 'vocab' },
+        { view: 'samples',   label: 'Kho Bài Mẫu (Samples)', icon: 'journal' },
+        { view: 'notebook',  label: 'Knowledge Base',        icon: 'vocab' },
         { view: 'review',    label: 'Flashcards',          icon: 'layers' },
         { view: 'chinese',   label: 'Chinese HSK',         icon: 'languages' },
         { view: 'explore',   label: 'Khám phá',            icon: 'compass' }
@@ -334,11 +336,11 @@
     }
     // Sync active highlight on sidebar, 5-tab mobile nav, and more sheet
     document.querySelectorAll('#nav [data-view], #mobileNav [data-view], #moreSheet [data-view]').forEach(b => {
-      const isVocabTab = b.closest('#mobileNav') && b.dataset.view === 'library' && (v === 'library' || v === 'review');
+      const isVocabTab = b.closest('#mobileNav') && b.dataset.view === 'library' && (v === 'library' || v === 'review' || v === 'samples');
       b.classList.toggle('active', isVocabTab || (b.dataset.view === v && !b.dataset.openBank && !b.dataset.openPwa));
     });
     const moreBtn = document.getElementById('mMoreBtn');
-    if (moreBtn) moreBtn.classList.toggle('active', !['home', 'library', 'review', 'blog'].includes(v));
+    if (moreBtn) moreBtn.classList.toggle('active', !['home', 'library', 'review', 'samples', 'blog'].includes(v));
     const fn = SWM.extraViews.get(v);
     if (fn) fn();
     if (v === 'home' && SWM.extraViews.has('home')) SWM.extraViews.get('home')();

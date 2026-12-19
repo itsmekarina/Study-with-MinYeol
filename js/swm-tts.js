@@ -149,9 +149,9 @@
     else return -1000;
 
     if (/(natural|neural|premium|enhanced|online)/i.test(v.name)) score += 120;
-    if (/microsoft\s+(aria|jenny|guy|libby|sonia|ryan|christopher|steffan|maisie|andrew|brian)/i.test(v.name)) score += 105;
-    if (/\b(siri|ava|allison|samantha|alex|daniel|serena|martha|oliver|kate|arthur|zoe)\b/i.test(v.name)) score += 90;
-    if (/google\s+(us|uk)\s+english/i.test(v.name)) score += 92;
+    if (/microsoft\s+(aria|jenny|guy|libby|sonia|ryan|christopher|steffan|maisie|andrew|brian|ava|emma|hoaimy|namminh|xiaoxiao|yunxi|xiaoyi|yunyang)/i.test(v.name)) score += 110;
+    if (/\b(siri|ava|allison|samantha|alex|daniel|serena|martha|oliver|kate|arthur|zoe|linh|ting-?ting|meijia|sinji)\b/i.test(v.name)) score += 92;
+    if (/google\s+(us|uk)\s+english|google\s+tiếng\s+việt|google\s+普通话/i.test(v.name)) score += 95;
     if (v.localService) score += 12; // Prefer reliable local voices on iOS/Android
 
     if (preferredGender === 'male' || preferredGender === 'female') {
@@ -804,6 +804,161 @@
     card.querySelector('#swmOpenTtsBtn').onclick = openSettings;
   }
 
+  // ===== sm-v40: Smart Trilingual Language Segmenter (VI / EN / ZH native voice switching) =====
+  const CJK_RUN_RE = /[\u4e00-\u9fff\u3400-\u4dbf]+(?:[\s、，。！？；：·…—\-]+[\u4e00-\u9fff\u3400-\u4dbf]+)*/g;
+  const VI_COMMON_ASCII = new Set(['khong','nhung','trong','nhieu','nguoi','truoc','chinh','thuong','duong','nhanh','thich','chung','khac','cung','theo','ngay','tung','cach','nhom','tu','cau','bai','hoc','thi','cho','khi','voi','nay','day','hay','nen','rat','tot','ban','minh','tai','sao','nhu','the','nao','va','la','co','de','ma','ra','di','ve','vi','do','se','da','bo','so']);
+
+  function cleanEmojiForSpeech(s) {
+    return String(s || '')
+      .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, ' ')
+      .replace(/\p{Extended_Pictographic}/gu, ' ')
+      .replace(/[•▪●◦→⇒↔=]+/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function classifyLatinClause(clause) {
+    const c = clause.trim();
+    if (!c) return null;
+    if (VI_DIACRITIC_RE.test(c)) return 'vi-VN';
+    const words = c.toLowerCase().match(/[a-z]+/g) || [];
+    if (!words.length) return null;
+    const viHits = words.filter(w => VI_COMMON_ASCII.has(w)).length;
+    if (viHits > 0 && viHits / words.length >= 0.5) return 'vi-VN';
+    return 'en-US';
+  }
+
+  function segmentTrilingual(rawText) {
+    const cleaned = cleanEmojiForSpeech(rawText);
+    if (!cleaned) return [];
+    const rawRuns = [];
+    let last = 0;
+    for (const m of cleaned.matchAll(CJK_RUN_RE)) {
+      if (m.index > last) rawRuns.push({ lang: 'latin', text: cleaned.slice(last, m.index) });
+      rawRuns.push({ lang: 'zh-CN', text: m[0].trim() });
+      last = m.index + m[0].length;
+    }
+    if (last < cleaned.length) rawRuns.push({ lang: 'latin', text: cleaned.slice(last) });
+
+    const out = [];
+    const pushSeg = (lang, txt) => {
+      const t = txt.replace(/^[\s,.:;·—\-/()]+|[\s·—\-/]+$/g, '').trim();
+      if (!t || !/[\p{L}\p{N}]/u.test(t)) return;
+      if (out.length && out[out.length - 1].lang === lang) {
+        out[out.length - 1].text += '. ' + t;
+      } else {
+        out.push({ lang, text: t });
+      }
+    };
+
+    for (const run of rawRuns) {
+      if (run.lang === 'zh-CN') {
+        pushSeg('zh-CN', run.text);
+        continue;
+      }
+      // Split Latin run on sentence boundaries, quotes, parentheses, colons, or dashes so embedded English phrases switch cleanly!
+      const parts = run.text.split(/(?<=[.!?;:\n])\s+|\s*(?:—|–|\||·|\(|\)|"|“|”)\s*/);
+      for (const p of parts) {
+        const trimmed = p.trim();
+        if (!trimmed) continue;
+        // If a Vietnamese clause contains an embedded English phrase of 2+ ASCII words (e.g. "dùng cụm crucial role trong câu"), split it cleanly!
+        if (VI_DIACRITIC_RE.test(trimmed)) {
+          const enEmbedRe = /\b([A-Za-z][A-Za-z'-]{1,}(?:\s+[A-Za-z][A-Za-z'-]{1,}){1,})\b/g;
+          let pLast = 0;
+          let matched = false;
+          for (const em of trimmed.matchAll(enEmbedRe)) {
+            const cand = em[1].trim();
+            if (classifyLatinClause(cand) === 'en-US') {
+              matched = true;
+              if (em.index > pLast) pushSeg('vi-VN', trimmed.slice(pLast, em.index));
+              pushSeg('en-US', cand);
+              pLast = em.index + em[0].length;
+            }
+          }
+          if (matched) {
+            if (pLast < trimmed.length) pushSeg('vi-VN', trimmed.slice(pLast));
+          } else {
+            pushSeg('vi-VN', trimmed);
+          }
+        } else {
+          const l = classifyLatinClause(trimmed);
+          if (l) pushSeg(l, trimmed);
+        }
+      }
+    }
+    return out;
+  }
+
+  function speakTrilingual(rawText, opts = {}) {
+    if (!isSupported()) return false;
+    const segs = segmentTrilingual(rawText);
+    if (!segs.length) {
+      if (typeof opts.onEnd === 'function') opts.onEnd();
+      return false;
+    }
+    const prefs = getPrefs();
+    const rate = Number(opts.rate || prefs.rate || 0.95);
+    const volume = opts.volume != null ? Math.max(0, Math.min(1, Number(opts.volume))) : 1.0;
+
+    stop();
+    const qId = activeQueueId;
+    isCurrentlyPlaying = true;
+    isCurrentlyPaused = false;
+    if (opts.triggerEl || opts.btnEl) setActiveIndicator(opts.triggerEl || opts.btnEl);
+
+    let i = 0;
+    const playStep = (fallbackDefault = false) => {
+      if (qId !== activeQueueId || i >= segs.length) {
+        if (qId === activeQueueId) {
+          clearWatchdog();
+          isCurrentlyPlaying = false;
+          isCurrentlyPaused = false;
+          currentUtterance = null;
+          clearActiveIndicator();
+          if (typeof opts.onEnd === 'function') opts.onEnd();
+        }
+        return;
+      }
+      const seg = segs[i];
+      const langCode = seg.lang === 'en-US' ? (prefs.accent || 'en-US') : seg.lang;
+      const voice = pickVoice(langCode, seg.lang === 'en-US' ? langCode : null);
+      const u = new SpeechSynthesisUtterance(seg.text);
+      currentUtterance = u;
+      if (!fallbackDefault && voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      } else {
+        u.lang = langCode;
+      }
+      u.rate = seg.lang === 'zh-CN' ? Math.max(0.75, rate - 0.05) : rate;
+      u.pitch = 1.0;
+      u.volume = volume;
+      u.onend = () => {
+        if (qId !== activeQueueId) return;
+        i++;
+        activePauseTimer = setTimeout(() => playStep(false), 260);
+      };
+      u.onerror = ev => {
+        if (qId !== activeQueueId) return;
+        const errCode = (ev && ev.error) ? String(ev.error) : '';
+        if (errCode === 'canceled' || errCode === 'interrupted') return;
+        if (!fallbackDefault && voice) { playStep(true); return; }
+        i++;
+        activePauseTimer = setTimeout(() => playStep(false), 180);
+      };
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        startWatchdog();
+        window.speechSynthesis.speak(u);
+      } catch (_) {
+        i++;
+        activePauseTimer = setTimeout(() => playStep(false), 180);
+      }
+    };
+    playStep(false);
+    return true;
+  }
+
   window.SWM_TTS = {
     BASE_RULES,
     PAUSE_MS,
@@ -817,7 +972,10 @@
     stripVietnameseFromEnglish,
     normalizeForSpeech,
     splitIntoSentences,
+    segmentTrilingual,
     speak: speakText,
+    speakLong: (txt, opts) => speakText(txt, Object.assign({ mode: 'sentence' }, opts)),
+    speakTrilingual,
     pause,
     resume,
     stop,

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Sơ đồ 5 Chủ Đề Ý Tưởng và Chuỗi Logic IELTS Writing Task 2">
+  <defs>
+    <linearGradient id="bgLog" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCEBED"/>
+      <stop offset="50%" stop-color="#FFFDFB"/>
+      <stop offset="100%" stop-color="#EFF6FF"/>
+    </linearGradient>
+    <filter id="shLog" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#A52A42" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+  <rect width="820" height="300" rx="22" fill="url(#bgLog)" stroke="#F3C6D1" stroke-width="2"/>
+  <text x="410" y="36" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="800" fill="#A52A42">🧠 CHUỖI LOGIC VÀNG &amp; KHO Ý TƯỞNG SIMON (5 CHỦ ĐỀ TỦ TASK 2)</text>
+  <text x="410" y="56" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12.5" fill="#6B5B62">Tư duy 2 tầng: Cá nhân (Personal) + Xã hội (Societal) → Gặp đề nào cũng bật ý trong 30 giây!</text>
+
+  <g filter="url(#shLog)">
+    <rect x="20" y="76" width="148" height="200" rx="15" fill="#FFFFFF" stroke="#F4C2CE" stroke-width="1.5"/>
+    <rect x="20" y="76" width="148" height="34" rx="15" fill="#FCEBED"/>
+    <text x="94" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#A52A42">🎓 EDUCATION</text>
+    <text x="32" y="128" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#15803D">✓ Lợi:</text>
+    <text x="32" y="143" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Kỹ năng · Lương cao</text>
+    <text x="32" y="157" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Mở rộng tầm nhìn</text>
+    <text x="32" y="171" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Giảm bất bình đẳng</text>
+    <text x="32" y="196" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#B91C1C">✗ Hại:</text>
+    <text x="32" y="211" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Áp lực điểm số</text>
+    <text x="32" y="225" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Học vẹt mất sáng tạo</text>
+    <text x="32" y="239" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Rào cản ngôn ngữ</text>
+  </g>
+
+  <g filter="url(#shLog)">
+    <rect x="178" y="76" width="148" height="200" rx="15" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+    <rect x="178" y="76" width="148" height="34" rx="15" fill="#F5F3FF"/>
+    <text x="252" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#6D28D9">🏛️ CULTURE</text>
+    <text x="190" y="128" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#15803D">✓ Mục đích:</text>
+    <text x="190" y="143" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Giữ bản sắc dân tộc</text>
+    <text x="190" y="157" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Kích thích sáng tạo</text>
+    <text x="190" y="171" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Phát triển kinh tế</text>
+    <text x="190" y="196" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#1D4ED8">🛠️ Giải pháp:</text>
+    <text x="190" y="211" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Quỹ bảo tồn di sản</text>
+    <text x="190" y="225" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Số hóa AR / VR</text>
+    <text x="190" y="239" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Livestream nghệ thuật</text>
+  </g>
+
+  <g filter="url(#shLog)">
+    <rect x="336" y="76" width="148" height="200" rx="15" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1.5"/>
+    <rect x="336" y="76" width="148" height="34" rx="15" fill="#F0FDF4"/>
+    <text x="410" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#15803D">🌿 ENVIRONMENT</text>
+    <text x="348" y="128" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#B91C1C">✗ Thực trạng:</text>
+    <text x="348" y="143" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Hiệu ứng nhà kính</text>
+    <text x="348" y="157" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Mất đa dạng sinh học</text>
+    <text x="348" y="171" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Cạn nhiên liệu hóa thạch</text>
+    <text x="348" y="196" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#1D4ED8">🛠️ Giải pháp:</text>
+    <text x="348" y="211" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Luật khí thải nghiêm</text>
+    <text x="348" y="225" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Trợ cấp năng lượng sạch</text>
+    <text x="348" y="239" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Hợp tác quốc tế</text>
+  </g>
+
+  <g filter="url(#shLog)">
+    <rect x="494" y="76" width="148" height="200" rx="15" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.5"/>
+    <rect x="494" y="76" width="148" height="34" rx="15" fill="#FFFBEB"/>
+    <text x="568" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#B45309">📢 ADVERTISING</text>
+    <text x="506" y="128" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#15803D">✓ Lợi:</text>
+    <text x="506" y="143" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Cung cấp lựa chọn</text>
+    <text x="506" y="157" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Tạo cầu thị trường</text>
+    <text x="506" y="171" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Nghệ thuật hiện đại</text>
+    <text x="506" y="196" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#B91C1C">✗ Hại:</text>
+    <text x="506" y="211" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Thao túng tiêu dùng</text>
+    <text x="506" y="225" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Ảnh hưởng trẻ em</text>
+    <text x="506" y="239" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Cần luật kiểm soát</text>
+  </g>
+
+  <g filter="url(#shLog)">
+    <rect x="652" y="76" width="148" height="200" rx="15" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="652" y="76" width="148" height="34" rx="15" fill="#EFF6FF"/>
+    <text x="726" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#1D4ED8">✈️ TOURISM</text>
+    <text x="664" y="128" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#15803D">✓ Lợi:</text>
+    <text x="664" y="143" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Trải nghiệm văn hóa</text>
+    <text x="664" y="157" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Thư giãn, mở mang</text>
+    <text x="664" y="171" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Hỗ trợ kinh tế địa phương</text>
+    <text x="664" y="196" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#B91C1C">✗ Hại:</text>
+    <text x="664" y="211" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Ô nhiễm, rác thải</text>
+    <text x="664" y="225" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Áp lực tài nguyên</text>
+    <text x="664" y="239" font-family="system-ui,sans-serif" font-size="10.5" fill="#4B3B40">Tăng chi phí sống</text>
+  </g>
+</svg>
