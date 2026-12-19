@@ -254,14 +254,85 @@
   ];
 
   // State
+  let fPart = 'all'; // 'all' | 'Part 1' | 'Part 2' | 'Part 3' | 'Writing'
   let fSkill = 'all';
   let fTopic = 'all';
   let fPattern = 'all';
   let fUnit = 'all';
-  let fStatus = 'all'; // 'all' | 'answered' | 'unanswered'
+  let fStatus = 'all'; // 'all' | 'sample' | 'answered' | 'unanswered'
   let fQuery = '';
   let studyMode = false; // Hide/Reveal answers for memorization
+  let showBandGuide = true;
   let revealedIds = new Set();
+
+  const PART_ORDER = { 'Part 1': 1, 'Part 2': 2, 'Part 3': 3, 'Writing': 4 };
+  const PART_META = {
+    'Part 1': { label: '🗣️ Speaking Part 1', sub: 'Cá nhân & Thói quen hằng ngày (20–40 giây)', cls: 'swm-part-1' },
+    'Part 2': { label: '🎤 Speaking Part 2', sub: 'Cue Card — Nói liên tục 1.5–2 phút', cls: 'swm-part-2' },
+    'Part 3': { label: '🧠 Speaking Part 3', sub: 'Thảo luận sâu, Xã hội & Giải pháp (45–60 giây)', cls: 'swm-part-3' },
+    'Writing': { label: '✍️ IELTS Writing', sub: 'Task 1 / Task 2 / Paragraph', cls: 'swm-part-w' }
+  };
+
+  function classifySpeakingPart(item) {
+    if (item.speakingPart) return item.speakingPart;
+    if (item.skill === 'Writing') return 'Writing';
+    const en = String(item.en || '').trim();
+    if (/^describe\b/i.test(en)) return 'Part 2';
+    if (item.pattern === 'Do you like / prefer...?' || /^(what kind of|what is the weather|do you like|do you prefer|do you enjoy|is there much advertising|would you like to be|what do you do to stay|how have your shopping|how do you communicate|which of the five senses|who or what inspires you)/i.test(en)) {
+      return 'Part 1';
+    }
+    return 'Part 3';
+  }
+
+  function buildBandGuide(item, part) {
+    const hints = String(item.vocabHint || '').split('·').map(s => s.trim()).filter(Boolean);
+    const basicVoc = hints.slice(0, 2).join(', ') || 'từ vựng cơ bản theo chủ đề';
+    const advVoc = hints.slice(0, 4).join(' · ') || 'collocations học thuật';
+
+    if (part === 'Part 1') {
+      return {
+        b56: {
+          steps: 'Trả lời thẳng (Yes/No hoặc lựa chọn) → Nêu 1 lý do đơn giản (because...) → Thêm 1 ví dụ thói quen thực tế (2–3 câu, 20–30 giây).',
+          frame: `"Well, I really like/prefer [ý chính] because [lý do đơn giản]. For example, I usually [thói quen thực tế]. That’s why [chốt ngắn]."`,
+          focus: `Dùng câu ngắn rõ ràng, chia đúng thì Hiện tại đơn. Gợi ý: ${basicVoc}.`
+        },
+        b67: {
+          steps: 'Paraphrase lại câu hỏi + Mở đầu linh hoạt (Generally speaking / It depends...) → Giải thích sâu bằng từ nối tự nhiên → Thêm 1 ý tương phản/ngoại lệ nhẹ (Having said that / However...).',
+          frame: `"Generally speaking, I’m quite drawn to [paraphrase] since [lý do cụ thể]. Having said that, [ngoại lệ/mặt khác], so I tend to [thói quen nâng cao]."`,
+          focus: `Tránh lặp nguyên từ trong câu hỏi; chèn cụm Collocations: ${advVoc}.`
+        }
+      };
+    }
+    if (part === 'Part 2') {
+      return {
+        b56: {
+          steps: 'Đi đủ 4 ý Cue Card: (1) Giới thiệu đối tượng → (2) Bối cảnh (When/Where/Who) → (3) 2 chi tiết mô tả rõ → (4) Cảm xúc & lý do đáng nhớ (1.5 phút).',
+          frame: `"I would like to talk about [đối tượng]. I first [bối cảnh quá khứ]. It is special because [chi tiết 1 & 2]. It means a lot to me because [cảm xúc]."`,
+          focus: `Giữ mạch kể rõ ràng, chia đúng thì Quá khứ đơn khi kể kỷ niệm. Gợi ý: ${basicVoc}.`
+        },
+        b67: {
+          steps: 'Mở bài tự nhiên (If I had to pick one...) → Dùng biển báo chuyển ý (What stood out to me most was... / Looking back...) → Kết hợp linh hoạt Quá khứ + Hiện tại → Kết bằng bài học/tác động lâu dài (2 phút trọn vẹn).',
+          frame: `"If I had to choose one..., it would definitely be [đối tượng]. What stood out to me most was [điểm nhấn cảm xúc]. Looking back, this experience/person taught me that [bài học]."`,
+          focus: `Ngắt nghỉ tự nhiên, nâng cấp tính từ mô tả & cụm từ ăn điểm: ${advVoc}.`
+        }
+      };
+    }
+    if (part === 'Part 3') {
+      return {
+        b56: {
+          steps: 'Đưa quan điểm rõ (I think that...) → Nêu 2 lý do rõ ràng (First... Second...) → Minh họa bằng 1 ví dụ thực tế tại Việt Nam (3–4 câu, ~40 giây).',
+          frame: `"I think [quan điểm rõ]. First, [lý do 1]. Second, [lý do 2]. For example, in my country, [ví dụ cụ thể]."`,
+          focus: `Trả lời đúng trọng tâm xã hội thay vì chỉ kể về bản thân. Gợi ý: ${basicVoc}.`
+        },
+        b67: {
+          steps: 'Nhìn nhận 2 chiều (While A..., B...) → Phân tích Nguyên nhân–Hệ quả (There is a direct link between... / This leads to...) → Đề xuất giải pháp/dự đoán tương lai cân bằng (~50–60 giây).',
+          frame: `"From a broader perspective, while [mặt 1], [mặt 2] plays a crucial role. There is a direct link between [A] and [B]; therefore, [giải pháp/xu hướng tương lai]."`,
+          focus: `Dùng cấu trúc nhượng bộ (While/Although), Hedging (tend to / likely to) & Collocations: ${advVoc}.`
+        }
+      };
+    }
+    return null;
+  }
 
   const escH = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -281,10 +352,17 @@
   }
 
   function getAllQuestions() {
-    const base = SEED_QUESTIONS.map(([id, unit, skill, topic, pattern, en, vi, vocabHint]) => ({
-      id, unit, skill, topic, pattern, en, vi, vocabHint
-    }));
-    return [...loadCustom(), ...base];
+    const pack = window.SWM_CHATGPT_PACK || {};
+    const enrich = pack.enrichExisting || {};
+    const base = SEED_QUESTIONS.map(([id, unit, skill, topic, pattern, en, vi, vocabHint]) => {
+      const ex = enrich[id] || {};
+      const obj = { id, unit, skill, topic, pattern, en, vi, vocabHint, sampleAnswer: ex.sampleAnswer || '', vocabNotes: ex.vocabNotes || '' };
+      obj.speakingPart = classifySpeakingPart(obj);
+      return obj;
+    });
+    const extra = (Array.isArray(pack.newQuestions) ? pack.newQuestions : []).map(x => ({ ...x, speakingPart: classifySpeakingPart(x) }));
+    const custom = loadCustom().map(x => ({ ...x, speakingPart: classifySpeakingPart(x) }));
+    return [...custom, ...extra, ...base];
   }
 
   function openAddQuestionModal(onSaved) {
@@ -352,30 +430,63 @@
     const q = fQuery.trim().toLowerCase();
 
     const filtered = all.filter(item => {
+      if (fPart !== 'all' && item.speakingPart !== fPart) return false;
       if (fSkill !== 'all' && item.skill !== fSkill) return false;
       if (fTopic !== 'all' && item.topic !== fTopic) return false;
       if (fPattern !== 'all' && item.pattern !== fPattern) return false;
       if (fUnit !== 'all' && String(item.unit) !== String(fUnit)) return false;
       const hasAns = !!(answers[item.id] && answers[item.id].trim());
+      const hasSample = !!(item.sampleAnswer && item.sampleAnswer.trim());
       if (fStatus === 'answered' && !hasAns) return false;
       if (fStatus === 'unanswered' && hasAns) return false;
-      if (q && !`${item.en} ${item.vi} ${item.topic} ${item.pattern} ${item.vocabHint} ${answers[item.id] || ''}`.toLowerCase().includes(q)) return false;
+      if (fStatus === 'sample' && !hasSample) return false;
+      if (q && !`${item.en} ${item.vi} ${item.topic} ${item.pattern} ${item.speakingPart} ${item.vocabHint} ${item.sampleAnswer || ''} ${item.vocabNotes || ''} ${answers[item.id] || ''}`.toLowerCase().includes(q)) return false;
       return true;
+    }).sort((a, b) => {
+      const po = (PART_ORDER[a.speakingPart] || 9) - (PART_ORDER[b.speakingPart] || 9);
+      if (po !== 0) return po;
+      const tc = String(a.topic || '').localeCompare(String(b.topic || ''));
+      if (tc !== 0) return tc;
+      return (a.unit || 0) - (b.unit || 0);
     });
 
     const answeredCnt = all.filter(x => answers[x.id] && answers[x.id].trim()).length;
+    const sampleCnt = all.filter(x => x.sampleAnswer && x.sampleAnswer.trim()).length;
+    const cntPart = p => all.filter(x => x.speakingPart === p).length;
+
+    // Group filtered items by Speaking Part -> Topic
+    const groupedSections = [];
+    const groupMap = new Map();
+    filtered.forEach(item => {
+      const key = `${item.speakingPart}__${item.topic}`;
+      if (!groupMap.has(key)) {
+        const g = { part: item.speakingPart, topic: item.topic, items: [] };
+        groupMap.set(key, g);
+        groupedSections.push(g);
+      }
+      groupMap.get(key).items.push(item);
+    });
 
     container.innerHTML = `
       <div class="panel" style="margin-bottom:12px">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0">❓ Question Bank — Kho Câu Hỏi Song Ngữ & Học Thuộc Q&A (${filtered.length}/${all.length})</h3>
-            <p class="small" style="margin:3px 0 0">Tổng hợp toàn bộ câu hỏi <b>Pathways Units 1–10 + IELTS</b> (kèm dịch tiếng Việt, nhóm theo <b>Dạng câu hỏi</b> & <b>Chủ đề</b>). Nhập đáp án của bạn để tự động lưu và bật chế độ học thuộc lòng! · Đã soạn đáp án: <b>${answeredCnt}/${all.length}</b></p>
+            <h3 style="margin:0">❓ Question Bank — Phân Loại Speaking Part 1·2·3 & Chủ Đề (${filtered.length}/${all.length})</h3>
+            <p class="small" style="margin:3px 0 0">Tự động sắp xếp theo <b>IELTS Speaking Part 1 → Part 2 → Part 3 → Writing</b> và nhóm theo <b>Chủ đề</b>, kèm hướng dẫn trả lời <b>Band 5.0–6.0 vs 6.0–7.0</b> & bài mẫu ChatGPT.</p>
           </div>
           <div class="row" style="gap:6px;flex-wrap:wrap">
-            <button type="button" class="${studyMode ? '' : 'soft'}" id="qbStudyToggle">🃏 ${studyMode ? 'Đang bật Học thuộc (Ẩn đáp án)' : 'Chế độ Học thuộc Q&A'}</button>
+            <button type="button" class="${showBandGuide ? '' : 'soft'}" id="qbBandToggle">🎯 ${showBandGuide ? 'Đang hiện HD Band 5.0–7.0' : 'Hiện HD Band 5.0–7.0'}</button>
+            <button type="button" class="${studyMode ? '' : 'soft'}" id="qbStudyToggle">🃏 ${studyMode ? 'Đang bật Học thuộc' : 'Học thuộc Q&A'}</button>
             <button type="button" id="qbAddBtn">＋ Thêm câu hỏi</button>
           </div>
+        </div>
+
+        <div class="chips" style="margin:0 0 10px">
+          <button type="button" class="swm-mini-btn ${fPart === 'all' ? 'active' : ''}" data-qbpart="all">📚 Tất cả (${all.length})</button>
+          <button type="button" class="swm-mini-btn ${fPart === 'Part 1' ? 'active' : ''}" data-qbpart="Part 1">🗣️ Speaking Part 1 (${cntPart('Part 1')})</button>
+          <button type="button" class="swm-mini-btn ${fPart === 'Part 2' ? 'active' : ''}" data-qbpart="Part 2">🎤 Speaking Part 2 (${cntPart('Part 2')})</button>
+          <button type="button" class="swm-mini-btn ${fPart === 'Part 3' ? 'active' : ''}" data-qbpart="Part 3">🧠 Speaking Part 3 (${cntPart('Part 3')})</button>
+          <button type="button" class="swm-mini-btn ${fPart === 'Writing' ? 'active' : ''}" data-qbpart="Writing">✍️ Writing (${cntPart('Writing')})</button>
         </div>
 
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
@@ -398,7 +509,8 @@
           </select>
           <select id="qbStatSel" class="swm-mini-sel">
             <option value="all" ${fStatus === 'all' ? 'selected' : ''}>Tất cả trạng thái</option>
-            <option value="answered" ${fStatus === 'answered' ? 'selected' : ''}>✅ Đã có đáp án (${answeredCnt})</option>
+            <option value="sample" ${fStatus === 'sample' ? 'selected' : ''}>✨ Có bài mẫu ChatGPT (${sampleCnt})</option>
+            <option value="answered" ${fStatus === 'answered' ? 'selected' : ''}>✅ Đã soạn đáp án riêng (${answeredCnt})</option>
             <option value="unanswered" ${fStatus === 'unanswered' ? 'selected' : ''}>📝 Chưa soạn đáp án</option>
           </select>
         </div>
@@ -410,57 +522,113 @@
         </div>
       </div>
 
-      ${filtered.length ? `
+      ${groupedSections.length ? `
         <div class="swm-qb-list">
-          ${filtered.map((item, idx) => {
-            const ans = answers[item.id] || '';
-            const isHidden = studyMode && !revealedIds.has(item.id);
+          ${groupedSections.map(sec => {
+            const pMeta = PART_META[sec.part] || PART_META['Part 3'];
             return `
-              <article class="swm-qb-card">
-                <div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-                  <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center">
-                    <span class="pill swm-sk-pill swm-sk-${item.skill.toLowerCase()}">${item.skill === 'Speaking' ? '🗣️' : item.skill === 'Writing' ? '✍️' : item.skill === 'Review' ? '🔁' : '🎯'} ${escH(item.skill)}</span>
-                    ${item.unit ? `<span class="chip">Unit ${item.unit}</span>` : ''}
-                    <span class="chip">${escH(item.topic)}</span>
-                    <span class="chip" style="background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE">${escH(item.pattern)}</span>
-                  </div>
-                  <div class="row" style="gap:4px">
-                    <button type="button" class="swm-mini-btn" data-qbspeak="${escH(item.id)}" title="Nghe câu hỏi">🔊 Nghe</button>
-                    <button type="button" class="swm-mini-btn" data-qbstop="1" title="Dừng đọc">⏹ Dừng</button>
-                  </div>
-                </div>
+              <div class="swm-qb-group-hd">
+                <span class="pill ${pMeta.cls}">${pMeta.label}</span>
+                <strong>🏷️ ${escH(sec.topic)}</strong>
+                <span class="small">(${sec.items.length} câu · ${pMeta.sub})</span>
+              </div>
+              ${sec.items.map((item, idx) => {
+                const ans = answers[item.id] || '';
+                const isHidden = studyMode && !revealedIds.has(item.id);
+                const guide = showBandGuide ? buildBandGuide(item, item.speakingPart) : null;
+                return `
+                  <article class="swm-qb-card">
+                    <div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                      <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center">
+                        <span class="pill ${pMeta.cls}" style="font-size:11.5px">${pMeta.label}</span>
+                        ${item.unit ? `<span class="chip">Unit ${item.unit}</span>` : ''}
+                        <span class="chip">${escH(item.topic)}</span>
+                        <span class="chip" style="background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE">${escH(item.pattern)}</span>
+                      </div>
+                      <div class="row" style="gap:4px">
+                        <button type="button" class="swm-mini-btn" data-qbspeak="${escH(item.id)}" title="Nghe câu hỏi">🔊 Nghe</button>
+                        <button type="button" class="swm-mini-btn" data-qbstop="1" title="Dừng đọc">⏹ Dừng</button>
+                      </div>
+                    </div>
 
-                <div style="font-size:15px;font-weight:700;color:var(--ink);line-height:1.5">${idx + 1}. ${escH(item.en)}</div>
-                <div class="small" style="margin:4px 0 6px;color:#52434A;font-size:13.2px">🇻🇳 ${escH(item.vi)}</div>
-                ${item.vocabHint ? `<div class="small" style="margin-bottom:8px;color:#6D28D9">✨ <b>Từ vựng gợi ý:</b> ${escH(item.vocabHint)}</div>` : ''}
+                    <div style="font-size:15px;font-weight:700;color:var(--ink);line-height:1.5">${idx + 1}. ${escH(item.en)}</div>
+                    <div class="small" style="margin:4px 0 6px;color:#52434A;font-size:13.2px">🇻🇳 ${escH(item.vi)}</div>
+                    ${item.vocabHint ? `<div class="small" style="margin-bottom:8px;color:#6D28D9">✨ <b>Từ vựng gợi ý:</b> ${escH(item.vocabHint)}</div>` : ''}
 
-                ${studyMode ? `
-                  <div style="margin-top:6px">
-                    ${isHidden ? `
-                      <button type="button" class="soft" data-qbrev="${escH(item.id)}" style="font-size:12.5px">👁️ Hiện đáp án để đối chiếu (${ans.trim() ? 'đã soạn' : 'chưa soạn'})</button>
-                    ` : `
-                      <div class="swm-qb-ans-box">
-                        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
-                          <span class="small" style="font-weight:700;color:#15803D">📝 Đáp án của bạn (học thuộc):</span>
-                          <div class="row" style="gap:5px">
-                            ${ans.trim() ? `<button type="button" class="swm-mini-btn" data-qbspeakans="${escH(item.id)}">🔊 Nghe đáp án</button>` : ''}
-                            <button type="button" class="swm-mini-btn" data-qbrev="${escH(item.id)}">🙈 Ẩn lại</button>
-                          </div>
+                    ${guide ? `
+                      <div class="swm-band-grid">
+                        <div class="swm-band-box is-b56">
+                          <div class="swm-band-hd">🟢 Hướng dẫn Band 5.0 – 6.0 (Dễ nói, chắc điểm)</div>
+                          <div class="swm-band-txt"><b>Cách triển khai:</b> ${escH(guide.b56.steps)}</div>
+                          <div class="swm-band-frame">💬 ${escH(guide.b56.frame)}</div>
+                          <div class="small" style="margin-top:3px">📌 ${escH(guide.b56.focus)}</div>
                         </div>
-                        <div style="white-space:pre-wrap;font-size:13.8px;line-height:1.6">${ans.trim() ? escH(ans) : '<i class="small">Bạn chưa soạn đáp án cho câu này — tắt chế độ Học thuộc để nhập đáp án nhé!</i>'}</div>
+                        <div class="swm-band-box is-b67">
+                          <div class="swm-band-hd">🟣 Hướng dẫn Band 6.0 – 7.0 (Nâng band & Paraphrase)</div>
+                          <div class="swm-band-txt"><b>Cách nâng cấp:</b> ${escH(guide.b67.steps)}</div>
+                          <div class="swm-band-frame">✨ ${escH(guide.b67.frame)}</div>
+                          <div class="small" style="margin-top:3px">🚀 ${escH(guide.b67.focus)}</div>
+                        </div>
+                      </div>
+                    ` : ''}
+
+                    ${studyMode ? `
+                      <div style="margin-top:6px">
+                        ${isHidden ? `
+                          <button type="button" class="soft" data-qbrev="${escH(item.id)}" style="font-size:12.5px">👁️ Hiện đáp án & bài mẫu để đối chiếu (${ans.trim() ? 'đã soạn' : (item.sampleAnswer ? 'có bài mẫu' : 'chưa soạn')})</button>
+                        ` : `
+                          ${item.sampleAnswer ? `
+                            <div class="swm-qb-sample-box" style="margin-bottom:8px">
+                              <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;flex-wrap:wrap">
+                                <span class="small" style="font-weight:800;color:#A52A42">✨ Bài mẫu tham khảo (ChatGPT):</span>
+                                <div class="row" style="gap:5px">
+                                  <button type="button" class="swm-mini-btn" data-qbspeaksmp="${escH(item.id)}">🔊 Nghe mẫu</button>
+                                  <button type="button" class="swm-mini-btn" data-qbstop="1">⏹ Dừng</button>
+                                  <button type="button" class="swm-mini-btn" data-qbrev="${escH(item.id)}">🙈 Ẩn lại</button>
+                                </div>
+                              </div>
+                              <div style="white-space:pre-wrap;font-size:13.6px;line-height:1.65">${escH(item.sampleAnswer)}</div>
+                              ${item.vocabNotes ? `<div class="swm-qb-vnote">📌 <b>Note từ vựng cho mẫu này:</b> ${escH(item.vocabNotes)}</div>` : ''}
+                            </div>
+                          ` : ''}
+                          <div class="swm-qb-ans-box">
+                            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                              <span class="small" style="font-weight:700;color:#15803D">📝 Đáp án của bạn (học thuộc):</span>
+                              <div class="row" style="gap:5px">
+                                ${ans.trim() ? `<button type="button" class="swm-mini-btn" data-qbspeakans="${escH(item.id)}">🔊 Nghe đáp án</button>` : ''}
+                                ${!item.sampleAnswer ? `<button type="button" class="swm-mini-btn" data-qbrev="${escH(item.id)}">🙈 Ẩn lại</button>` : ''}
+                              </div>
+                            </div>
+                            <div style="white-space:pre-wrap;font-size:13.8px;line-height:1.6">${ans.trim() ? escH(ans) : '<i class="small">Bạn chưa soạn đáp án riêng cho câu này.</i>'}</div>
+                          </div>
+                        `}
+                      </div>
+                    ` : `
+                      ${item.sampleAnswer ? `
+                        <div class="swm-qb-sample-box" style="margin:8px 0">
+                          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;flex-wrap:wrap">
+                            <span class="small" style="font-weight:800;color:#A52A42">✨ Bài mẫu tham khảo (ChatGPT):</span>
+                            <div class="row" style="gap:5px;flex-wrap:wrap">
+                              <button type="button" class="swm-mini-btn" data-qbspeaksmp="${escH(item.id)}">🔊 Nghe mẫu</button>
+                              <button type="button" class="swm-mini-btn" data-qbstop="1">⏹ Dừng</button>
+                              <button type="button" class="swm-mini-btn" data-qbcopy="${escH(item.id)}" title="Chép mẫu này xuống ô đáp án để tự chỉnh sửa">📋 Chép xuống đáp án</button>
+                            </div>
+                          </div>
+                          <div style="white-space:pre-wrap;font-size:13.6px;line-height:1.65">${escH(item.sampleAnswer)}</div>
+                          ${item.vocabNotes ? `<div class="swm-qb-vnote">📌 <b>Note từ vựng cho mẫu này:</b> ${escH(item.vocabNotes)}</div>` : ''}
+                        </div>
+                      ` : ''}
+                      <div class="field" style="margin:6px 0 0">
+                        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:3px">
+                          <label style="font-size:12px;margin:0">📝 Đáp án / Dàn ý của tôi (tự động lưu):</label>
+                          ${ans.trim() ? `<button type="button" class="swm-mini-btn" data-qbspeakans="${escH(item.id)}" style="font-size:11.5px;padding:2px 8px">🔊 Nghe đáp án</button>` : ''}
+                        </div>
+                        <textarea class="swm-qb-ta" data-qbans="${escH(item.id)}" rows="2" placeholder="Nhập câu trả lời mẫu hoặc dàn ý của bạn tại đây để sau học thuộc lòng...">${escH(ans)}</textarea>
                       </div>
                     `}
-                  </div>
-                ` : `
-                  <div class="field" style="margin:6px 0 0">
-                    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:3px">
-                      <label style="font-size:12px;margin:0">📝 Đáp án / Dàn ý của tôi (tự động lưu):</label>
-                      ${ans.trim() ? `<button type="button" class="swm-mini-btn" data-qbspeakans="${escH(item.id)}" style="font-size:11.5px;padding:2px 8px">🔊 Nghe đáp án</button>` : ''}
-                    </div>
-                    <textarea class="swm-qb-ta" data-qbans="${escH(item.id)}" rows="2" placeholder="Nhập câu trả lời mẫu hoặc dàn ý của bạn tại đây để sau học thuộc lòng...">${escH(ans)}</textarea>
-                  </div>
-                `}
-              </article>
+                  </article>
+                `;
+              }).join('')}
             `;
           }).join('')}
         </div>
@@ -481,6 +649,13 @@
     container.querySelector('#qbTopicSel').onchange = e => { fTopic = e.target.value; renderQuestionBank(container); };
     container.querySelector('#qbUnitSel').onchange = e => { fUnit = e.target.value; renderQuestionBank(container); };
     container.querySelector('#qbStatSel').onchange = e => { fStatus = e.target.value; renderQuestionBank(container); };
+    container.querySelectorAll('[data-qbpart]').forEach(b => {
+      b.onclick = () => { fPart = b.dataset.qbpart; renderQuestionBank(container); };
+    });
+    container.querySelector('#qbBandToggle').onclick = () => {
+      showBandGuide = !showBandGuide;
+      renderQuestionBank(container);
+    };
     container.querySelectorAll('[data-qbpat]').forEach(b => {
       b.onclick = () => { fPattern = b.dataset.qbpat; renderQuestionBank(container); };
     });
@@ -527,6 +702,23 @@
         if (txt.trim() && window.SWM_TTS) SWM_TTS.speak(txt, { kind: 'sentence' });
       };
     });
+    container.querySelectorAll('[data-qbspeaksmp]').forEach(b => {
+      b.onclick = () => {
+        const it = byId.get(b.dataset.qbspeaksmp);
+        if (it && it.sampleAnswer && window.SWM_TTS) SWM_TTS.speak(it.sampleAnswer.replace(/【[^】]+】/g, ''), { kind: 'sentence' });
+      };
+    });
+    container.querySelectorAll('[data-qbcopy]').forEach(b => {
+      b.onclick = () => {
+        const it = byId.get(b.dataset.qbcopy);
+        if (!it || !it.sampleAnswer) return;
+        const map = loadAnswers();
+        map[it.id] = it.sampleAnswer;
+        saveAnswers(map);
+        SWM.toast('Đã chép bài mẫu xuống ô đáp án của bạn ♡', 'ok');
+        renderQuestionBank(container);
+      };
+    });
     container.querySelectorAll('[data-qbstop]').forEach(b => {
       b.onclick = () => { if (window.SWM_TTS) SWM_TTS.stop(); };
     });
@@ -534,7 +726,7 @@
 
   window.SWM_QUESTION_BANK = {
     renderQuestionBank,
-    count: SEED_QUESTIONS.length,
+    get count() { return getAllQuestions().length; },
     getAllQuestions
   };
 })();
