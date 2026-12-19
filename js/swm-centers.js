@@ -45,6 +45,7 @@
   // ===== 2. CHINESE LEARNING CENTER (HSK) =====
   let zhTab = 'vocab';
   let zhHskFilter = '';
+  let zhSearchQ = '';
 
   function renderChinese() {
     const el = document.getElementById('chineseView');
@@ -52,17 +53,22 @@
     const p = SWM.getPrefs();
     const data = SWM.getChinese();
     const zhWords = items.filter(x => x.lang === 'zh' && x.kind !== 'Mẫu câu');
-    const filteredWords = zhHskFilter ? zhWords.filter(x => (x.level || '').toUpperCase().includes(zhHskFilter)) : zhWords;
+    const qLower = zhSearchQ.trim().toLowerCase();
+    const filteredWords = zhWords.filter(x =>
+      (!zhHskFilter || (x.level || '').toUpperCase().includes(zhHskFilter)) &&
+      (!qLower || [x.phrase, x.pronunciation, x.meaning, x.definition, x.synonyms, x.notes].some(s => String(s || '').toLowerCase().includes(qLower)))
+    );
 
     let body = '';
     if (zhTab === 'vocab') {
       body = `
         <div class="panel">
           <div class="panel-head">
-            <h3>🀄 Từ vựng HSK (Kho từ vựng dùng chung)</h3>
+            <h3>🀄 Từ vựng HSK (Kho dữ liệu dùng chung EN · 中文 · VI)</h3>
             <div class="row">
+              <input id="zhSearchQ" value="${esc(zhSearchQ)}" placeholder="🔍 Tìm chữ Hán, Pinyin, tiếng Việt, English..." style="min-width:200px;flex:1">
               <select id="zhHskSel" style="width:auto">
-                <option value="">Mọi cấp HSK</option>
+                <option value="">Mọi cấp HSK (${zhWords.length})</option>
                 ${[1, 2, 3, 4, 5, 6].map(n => `<option value="HSK ${n}" ${zhHskFilter === 'HSK ' + n ? 'selected' : ''}>HSK ${n}</option>`).join('')}
               </select>
               <button type="button" data-zh-act="addWord">＋ Thêm từ tiếng Trung</button>
@@ -70,16 +76,20 @@
             </div>
           </div>
           ${filteredWords.length ? `<div class="table-wrap"><table>
-            <thead><tr><th></th><th>Chữ Hán</th><th>Pinyin</th><th>Nghĩa tiếng Việt</th><th>Cấp độ</th><th></th></tr></thead>
+            <thead><tr><th style="width:40px"></th><th>Chữ Hán</th><th>Pinyin</th><th>Nghĩa Việt · 🇬🇧 English</th><th style="width:76px">HSK</th><th style="width:56px"></th></tr></thead>
             <tbody>${filteredWords.map(w => `<tr>
               <td><button class="icon" data-speak="${esc(w.id)}">🔊</button></td>
-              <td><strong class="lnk" data-open="${esc(w.id)}" style="font-size:20px">${esc(w.phrase)}</strong></td>
-              <td>${esc(w.pronunciation || '—')}</td>
-              <td>${esc(w.meaning || '—')}${w.example ? `<div class="small">${esc(w.example)}</div>` : ''}</td>
-              <td><span class="pill">${esc(w.level || 'Chưa gắn')}</span></td>
-              <td><button class="secondary" data-edit="${esc(w.id)}">Sửa</button></td>
+              <td><strong class="lnk" data-open="${esc(w.id)}" style="font-size:18px">${esc(w.phrase)}</strong></td>
+              <td style="font-size:12.5px">${esc(w.pronunciation || '—')}</td>
+              <td>
+                <div>${esc(w.meaning || '—')}</div>
+                ${w.definition ? `<div class="small" style="color:var(--accent);font-weight:600;margin-top:2px">${esc(w.definition)}</div>` : ''}
+                ${w.example ? `<div class="small">${esc(w.example)}</div>` : ''}
+              </td>
+              <td><span class="pill">${esc(w.level || 'HSK')}</span></td>
+              <td><button class="secondary" style="padding:4px 8px;font-size:12px" data-edit="${esc(w.id)}">Sửa</button></td>
             </tr>`).join('')}</tbody>
-          </table></div>` : '<div class="empty">Chưa có từ tiếng Trung nào. Bấm “＋ Thêm từ tiếng Trung” để lưu chữ Hán, Pinyin và nghĩa vào Kho từ vựng nhé ♡</div>'}
+          </table></div>` : '<div class="empty">Không tìm thấy từ tiếng Trung phù hợp. Bấm “＋ Thêm từ tiếng Trung” để bổ sung vào Kho từ vựng dùng chung nhé ♡</div>'}
         </div>
       `;
     } else if (zhTab === 'grammar') {
@@ -440,6 +450,14 @@
 
   document.addEventListener('change', e => {
     if (e.target.id === 'zhHskSel') { zhHskFilter = e.target.value; renderChinese(); }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'zhSearchQ') {
+      zhSearchQ = e.target.value;
+      renderChinese();
+      const inp = document.getElementById('zhSearchQ');
+      if (inp) { inp.focus(); inp.setSelectionRange(zhSearchQ.length, zhSearchQ.length); }
+    }
   });
 
   SWM.registerView('chinese', renderChinese);

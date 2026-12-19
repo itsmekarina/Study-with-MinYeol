@@ -33,6 +33,89 @@
   nbDlg.id = 'swmNbDlg';
   document.body.appendChild(nbDlg);
 
+  const paraFcDlg = document.createElement('dialog');
+  paraFcDlg.id = 'swmParaFcDlg';
+  paraFcDlg.className = 'swm-para-fc-dlg';
+  document.body.appendChild(paraFcDlg);
+
+  function speakParaText(txt) {
+    const clean = String(txt || '').trim();
+    if (!clean) return;
+    if (window.SWMTTS && typeof SWMTTS.speak === 'function') { SWMTTS.speak(clean); return; }
+    if (typeof speak === 'function') { speak(clean); return; }
+    if (window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = 'en-US';
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+  }
+
+  function splitTermList(s) {
+    return String(s || '').split(/[=;,/·]+/).map(x => x.trim()).filter(Boolean);
+  }
+
+  function extractParaFields(n) {
+    const rawMain = String(n.mainIdea || '').trim();
+    const rawExp = String(n.explanation || '').trim();
+    const isExam = n.paraGroup === 'exam' || !!n.questionPhrase || /Trong đề\s*:/i.test(rawMain);
+
+    let questionPhrase = (n.questionPhrase || '').trim();
+    let passagePhrase = (n.passagePhrase || '').trim();
+    let synonyms = (n.synonyms || n.vocab || '').trim();
+    let meaningVi = (n.meaningVi || '').trim();
+    let trapType = (n.trapType || '').trim();
+    let nuance = (n.nuance || '').trim();
+
+    if (isExam && !questionPhrase && /Trong đề\s*:/i.test(rawMain)) {
+      const mQ = rawMain.match(/Trong đề\s*:\s*([\s\S]*?)(?=Trong bài\s*:|Cách nói khác\s*:|$)/i);
+      const mP = rawMain.match(/Trong bài\s*:\s*([\s\S]*?)(?=Cách nói khác\s*:|$)/i);
+      const mA = rawMain.match(/Cách nói khác\s*:\s*([\s\S]*?)$/i);
+      if (mQ) questionPhrase = mQ[1].trim();
+      if (mP) passagePhrase = mP[1].trim();
+      if (mA && !synonyms) {
+        const alt = mA[1].trim();
+        if (alt && alt !== '—' && alt !== '-') synonyms = alt;
+      }
+    }
+
+    if (isExam && rawExp && (!meaningVi || !trapType)) {
+      const mE = rawExp.match(/Nghĩa chung\s*:\s*([^\n(]+?)(?:\s*\((.+)\))?$/i);
+      if (mE) {
+        if (!meaningVi && mE[1].trim() !== '—') meaningVi = mE[1].trim();
+        if (!trapType && mE[2]) trapType = mE[2].trim();
+      }
+    }
+
+    const baseWord = isExam
+      ? (questionPhrase || (n.baseWord || '').trim() || (n.title ? String(n.title).split(/[=↔]/)[0].trim() : ''))
+      : ((n.baseWord || rawMain || '').trim() || (n.title ? String(n.title).split(/[=↔]/)[0].trim() : ''));
+    const antonyms = (n.antonyms || '').trim();
+    const meaningZh = (n.meaningZh || '').trim();
+
+    if (!nuance && rawExp && !isExam) {
+      if (!meaningZh && !meaningVi) nuance = rawExp;
+      else if (!rawExp.includes(meaningZh) && !rawExp.includes(meaningVi)) nuance = rawExp;
+    }
+
+    return {
+      paraGroup: isExam ? 'exam' : 'vocab',
+      paraNum: Number(n.paraNum) || 0,
+      baseWord,
+      questionPhrase: questionPhrase || baseWord,
+      passagePhrase,
+      trapType: trapType || (isExam ? '🔁 Paraphrase đề thi' : ''),
+      synonyms,
+      antonyms,
+      meaningZh,
+      meaningVi,
+      nuance,
+      example: (n.example || '').trim()
+    };
+  }
+
   // Add Quick Add Note button to top header so it's accessible from ANY page
   const headerRight = document.querySelector('header .header-right');
   if (headerRight && !document.getElementById('quickAddNoteBtn')) {
@@ -61,7 +144,7 @@
         origin: 'swmNotes',
         type: n.type || 'ideas',
         title: n.title || n.question || n.mainIdea || n.strategy || n.structure || '(Ghi chú)',
-        body: [n.mainIdea, n.explanation, n.arguments, n.strategy, n.steps, n.usage, n.example, n.teacherNotes, n.notes].filter(Boolean).join('\n'),
+        body: [n.questionPhrase, n.passagePhrase, n.trapType, n.baseWord, n.synonyms, n.antonyms, n.meaningZh, n.meaningVi, n.nuance, n.mainIdea, n.explanation, n.arguments, n.strategy, n.steps, n.usage, n.example, n.teacherNotes, n.notes].filter(Boolean).join('\n'),
         skill: n.skill || 'General English',
         topics: Array.isArray(n.topics) ? n.topics : splitCsvList(n.topic),
         tags: Array.isArray(n.tags) ? n.tags : splitCsvList(n.tags),
@@ -74,9 +157,10 @@
       });
     });
 
-    // 2. Existing Vocabulary & Sentence Notes (items[] — zero duplication!)
+    // 2. Existing Vocabulary & Sentence Notes (English only — Chinese lives in Chinese HSK Center!)
     if (typeof items !== 'undefined' && Array.isArray(items)) {
       items.forEach(x => {
+        if (x.lang === 'zh') return;
         const isSent = x.kind === 'Mẫu câu';
         const tags = (String(x.notes || '').match(/#[\p{L}\p{N}_-]+/gu) || []).map(t => t.slice(1));
         const top = typeof topicOf === 'function' ? topicOf(x) : (x.topic || '');
@@ -159,11 +243,46 @@
       `;
     }
     if (type === 'paraphrase') {
+      const pf = extractParaFields(n);
+      const isExam = pf.paraGroup === 'exam';
+      const trapPresets = [
+        '➖ Phủ định ↔ khẳng định',
+        '🧬 Đổi từ loại (word form)',
+        '📦 Cụm ↔ từ đơn',
+        '🔁 Cụm ↔ cụm',
+        '🔄 Chủ động ↔ bị động',
+        '📊 Số liệu / lượng từ',
+        '⚡ Đồng nghĩa nâng cao',
+        '⚠️ Bẫy từ gây nhiễu (Distractor)'
+      ];
       return `
-        <div class="field"><label>Original Phrase *</label><input id="nfMain" value="${esc(n.mainIdea || '')}" placeholder="VD: have less money"></div>
-        <div class="field"><label>Alternative Expression *</label><input id="nfCol" value="${esc(n.vocab || '')}" placeholder="VD: be less wealthy; have a lower income"></div>
-        <div class="field full"><label>Meaning / Usage Difference</label><input id="nfExp" value="${esc(n.explanation || '')}"></div>
-        <div class="field full"><label>Example Sentence</label><textarea id="nfEx" rows="2">${esc(n.example || '')}</textarea></div>
+        <div class="field full">
+          <label>Phân loại Paraphrase</label>
+          <select id="nfParaGroup">
+            <option value="vocab" ${!isExam ? 'selected' : ''}>📚 Đồng nghĩa & Trái nghĩa (Học thuộc cho Writing / Listening / Reading)</option>
+            <option value="exam" ${isExam ? 'selected' : ''}>🎯 Bẫy đề Reading & Listening (Trong đề → Trong bài + Cách áp dụng)</option>
+          </select>
+        </div>
+        ${isExam ? `
+          <div class="field"><label>📌 Cụm từ trong đề (Question) *</label><input id="nfMain" value="${esc(pf.questionPhrase)}" placeholder="VD: have less money"></div>
+          <div class="field"><label>📖 Cụm từ trong bài (Passage / Audio) *</label><input id="nfPassage" value="${esc(pf.passagePhrase)}" placeholder="VD: don't have so much money"></div>
+          <div class="field"><label>🎯 Kiểu bẫy / Kỹ thuật paraphrase</label>
+            <input id="nfTrapType" list="swmTrapPresets" value="${esc(pf.trapType)}" placeholder="VD: ➖ Phủ định ↔ khẳng định">
+            <datalist id="swmTrapPresets">${trapPresets.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+          </div>
+          <div class="field"><label>🇻🇳 Nghĩa chung (tiếng Việt)</label><input id="nfVi" value="${esc(pf.meaningVi)}" placeholder="VD: ít tiền hơn"></div>
+          <div class="field full"><label>✨ Cách nói khác (Áp dụng Writing & Speaking — cách nhau bởi ;)</label><input id="nfCol" value="${esc(pf.synonyms)}" placeholder="VD: be less wealthy; have a lower income"></div>
+          <div class="field full"><label>⚠️ Lưu ý bẫy đề (Cách đề đánh lừa / Mẹo nhận diện)</label><textarea id="nfExp" rows="2" placeholder="VD: Đề dùng 'less', bài đọc đảo thành phủ định 'don't have so much' để tránh lặp từ khóa...">${esc(pf.nuance)}</textarea></div>
+          <div class="field full"><label>💬 Cấu trúc áp dụng / Câu mẫu</label><textarea id="nfEx" rows="2" placeholder="VD: S + don't have as much money as + N">${esc(pf.example)}</textarea></div>
+        ` : `
+          <div class="field"><label>Từ gốc (Base Word) *</label><input id="nfMain" value="${esc(pf.baseWord)}" placeholder="VD: important, decrease, decline"></div>
+          <div class="field"><label>Từ đồng nghĩa (Synonyms — cách nhau bởi dấu ;) *</label><input id="nfCol" value="${esc(pf.synonyms)}" placeholder="VD: crucial; vital; essential; significant"></div>
+          <div class="field full"><label>Từ trái nghĩa (Antonyms — dùng cho Flashcard trái nghĩa)</label><input id="nfAnt" value="${esc(pf.antonyms)}" placeholder="VD: trivial; minor; unimportant"></div>
+          <div class="field"><label>🇨🇳 Nghĩa tiếng Trung (tùy chọn)</label><input id="nfZh" value="${esc(pf.meaningZh)}" placeholder="VD: 重要的"></div>
+          <div class="field"><label>🇻🇳 Nghĩa tiếng Việt (tùy chọn)</label><input id="nfVi" value="${esc(pf.meaningVi)}" placeholder="VD: quan trọng"></div>
+          <div class="field full"><label>⚠️ Lưu ý sắc thái / Nghĩa khác (Nuance)</label><textarea id="nfExp" rows="2" placeholder="VD: decline còn có nghĩa là 'suy thoái' (#80) và 'từ chối lịch sự' (#95) tùy ngữ cảnh...">${esc(pf.nuance)}</textarea></div>
+          <div class="field full"><label>Câu ví dụ minh họa (tùy chọn)</label><textarea id="nfEx" rows="2" placeholder="VD: It is vital to reduce carbon emissions.">${esc(pf.example)}</textarea></div>
+        `}
       `;
     }
     if (type === 'mistake') {
@@ -239,13 +358,14 @@
     }
 
     const drawModal = () => {
+      const isRealEdit = !!(editNote && editNote.id);
       const vocabOptions = (typeof items !== 'undefined' ? items.filter(x => x.kind !== 'Mẫu câu').slice(0, 120) : []);
       nbDlg.innerHTML = `
         <div class="d-head">
-          <h3>${editNote ? '✎ Sửa ghi chú' : '⚡ Quick Add Note'}</h3>
+          <h3>${isRealEdit ? '✎ Sửa ghi chú' : '⚡ Quick Add Note'}</h3>
           <button type="button" class="icon" id="nbX">✕</button>
         </div>
-        ${!editNote ? `
+        ${!isRealEdit ? `
           <div class="chips" style="margin:6px 0 10px">
             ${NOTE_TYPES.map(t => `<button type="button" class="${t.k === curType ? '' : 'secondary'}" style="padding:5px 11px;font-size:12px" data-nb-pick="${t.k}">${t.emo} ${t.label}</button>`).join('')}
           </div>
@@ -280,6 +400,25 @@
         };
       });
       document.getElementById('nbSave').onclick = () => saveNoteFromModal(curType, editNote);
+      const pgSel = document.getElementById('nfParaGroup');
+      if (pgSel) {
+        pgSel.onchange = () => {
+          const draft = Object.assign({}, editNote || {}, {
+            paraGroup: pgSel.value,
+            baseWord: (document.getElementById('nfMain')?.value || '').trim(),
+            questionPhrase: (document.getElementById('nfMain')?.value || '').trim(),
+            passagePhrase: (document.getElementById('nfPassage')?.value || '').trim(),
+            synonyms: (document.getElementById('nfCol')?.value || '').trim(),
+            antonyms: (document.getElementById('nfAnt')?.value || '').trim(),
+            meaningZh: (document.getElementById('nfZh')?.value || '').trim(),
+            meaningVi: (document.getElementById('nfVi')?.value || '').trim(),
+            nuance: (document.getElementById('nfExp')?.value || '').trim(),
+            example: (document.getElementById('nfEx')?.value || '').trim()
+          });
+          editNote = editNote ? Object.assign(editNote, draft) : draft;
+          drawModal();
+        };
+      }
     };
     drawModal();
   }
@@ -357,38 +496,76 @@
         return;
       }
     }
+    const isPara = type === 'paraphrase';
+    const paraGroup = isPara ? (g('nfParaGroup') || 'vocab') : '';
+    const isExamPara = isPara && paraGroup === 'exam';
+    const paraBase = isPara ? g('nfMain') : '';
+    const paraPassage = isExamPara ? g('nfPassage') : '';
+    const paraTrapType = isExamPara ? (g('nfTrapType') || '🔁 Cụm ↔ cụm') : '';
+    const paraSyn = isPara ? g('nfCol') : '';
+    const paraAnt = isPara ? g('nfAnt') : '';
+    const paraZh = isPara ? g('nfZh') : '';
+    const paraVi = isPara ? g('nfVi') : '';
+    const paraNuance = isPara ? g('nfExp') : '';
+    const paraExpCompat = isPara
+      ? (isExamPara
+          ? `Nghĩa chung: ${paraVi || '—'} (${paraTrapType})`
+          : [paraZh ? `🇨🇳 ${paraZh}` : '', paraVi ? `🇻🇳 ${paraVi}` : '', paraNuance ? `⚠️ ${paraNuance}` : ''].filter(Boolean).join(' · '))
+      : g('nfExp');
+
+    const isEditingReal = !!(editNote && editNote.id);
     const rec = {
-      id: editNote ? editNote.id : ('nb-' + Date.now()),
+      id: isEditingReal ? editNote.id : ('nb-' + Date.now()),
       type,
-      title: type === 'paraphrase' ? `${g('nfMain')} ↔ ${g('nfCol')}` : (g('nfQ') || g('nfMain').slice(0, 90)),
+      title: isExamPara
+        ? (paraPassage ? `${paraBase} ↔ ${paraPassage}` : paraBase)
+        : (isPara ? (paraSyn ? `${paraBase} = ${paraSyn}` : paraBase) : (g('nfQ') || g('nfMain').slice(0, 90))),
       skill,
       topics,
       tags,
       source,
       question: g('nfQ'),
       questionType: g('nfSubType'),
-      mainIdea: g('nfMain'),
+      mainIdea: isExamPara
+        ? `Trong đề: ${paraBase}\nTrong bài: ${paraPassage || '—'}\nCách nói khác: ${paraSyn || '—'}`
+        : g('nfMain'),
       strategy: type === 'tips' ? g('nfMain') : '',
       structure: type === 'grammar' ? g('nfMain') : '',
-      explanation: g('nfExp'),
+      explanation: paraExpCompat,
       steps: type === 'tips' ? g('nfExp') : '',
       usage: type === 'grammar' ? g('nfExp') : '',
       example: g('nfEx'),
       vocab: g('nfVoc') || g('nfCol'),
       teacherNotes: type === 'tips' ? g('nfNotes') : '',
       notes: type !== 'tips' ? g('nfNotes') : '',
+      ...(isPara ? {
+        paraGroup,
+        paraNum: isEditingReal && editNote.paraNum ? editNote.paraNum : undefined,
+        baseWord: paraBase,
+        questionPhrase: isExamPara ? paraBase : undefined,
+        passagePhrase: isExamPara ? paraPassage : undefined,
+        trapType: isExamPara ? paraTrapType : undefined,
+        synonyms: paraSyn,
+        antonyms: paraAnt,
+        meaningZh: paraZh,
+        meaningVi: paraVi,
+        nuance: paraNuance
+      } : {}),
       linkedWordIds: linkedWord ? [linkedWord.id] : (editNote?.linkedWordIds || []),
       linkedWordText: linkPhrase,
-      favorite: editNote ? !!editNote.favorite : false,
-      learned: editNote ? !!editNote.learned : false,
-      createdAt: editNote ? editNote.createdAt : nowIso,
+      favorite: isEditingReal ? !!editNote.favorite : false,
+      learned: isEditingReal ? !!editNote.learned : false,
+      createdAt: isEditingReal ? editNote.createdAt : nowIso,
       updatedAt: nowIso
     };
-    if (editNote) {
+    if (isEditingReal) {
       const idx = list.findIndex(x => x.id === editNote.id);
       if (idx >= 0) list[idx] = rec;
     } else list.unshift(rec);
     SWM.saveNotes(list);
+    if (isPara && paraZh && window.SWM_PARAPHRASES_100 && typeof SWM_PARAPHRASES_100.syncChineseFromParaphrase === 'function') {
+      if (SWM_PARAPHRASES_100.syncChineseFromParaphrase(rec) && typeof persist === 'function') persist();
+    }
     nbDlg.close();
     SWM.toast(`Đã lưu ${TYPE_MAP[type]?.label || 'Note'} vào IELTS Notebook ♡`, 'ok');
     render();
@@ -431,6 +608,474 @@
         </div>
       </div>
     `;
+  }
+
+  // ===== Paraphrase Table & Synonym / Antonym / Exam-Trap Flashcard System =====
+  let paraSubTab = 'vocab'; // 'vocab' (Đồng nghĩa / Writing) | 'exam' (Bẫy đề Reading & Listening)
+  let lastVocabParaphrases = [];
+  let lastExamParaphrases = [];
+
+  function sortParaphrases(list) {
+    return list.slice().sort((a, b) => {
+      const na = Number(a.raw?.paraNum) || 0;
+      const nb = Number(b.raw?.paraNum) || 0;
+      if (na === 0 && nb > 0) return -1; // User-added paraphrases on top
+      if (nb === 0 && na > 0) return 1;
+      if (na !== nb) return na - nb;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  }
+
+  function renderParaphraseTable(filtered) {
+    const vocabList = sortParaphrases(filtered.filter(u => extractParaFields(u.raw || {}).paraGroup !== 'exam'));
+    const examList = sortParaphrases(filtered.filter(u => extractParaFields(u.raw || {}).paraGroup === 'exam'));
+    lastVocabParaphrases = vocabList;
+    lastExamParaphrases = examList;
+
+    const activeList = paraSubTab === 'exam' ? examList : vocabList;
+    const otherList = paraSubTab === 'exam' ? vocabList : examList;
+    const otherTabKey = paraSubTab === 'exam' ? 'vocab' : 'exam';
+    const otherTabName = paraSubTab === 'exam' ? '📚 Đồng nghĩa & Trái nghĩa' : '🎯 Bẫy đề Reading & Listening';
+
+    const antCount = vocabList.filter(u => extractParaFields(u.raw || {}).antonyms).length;
+    const learnedCount = activeList.filter(u => u.learned).length;
+
+    const subTabsHtml = `
+      <div class="swm-para-tabs">
+        <button type="button" class="swm-para-tab ${paraSubTab === 'vocab' ? 'on' : ''}" data-para-subtab="vocab">
+          📚 Đồng nghĩa &amp; Trái nghĩa (Writing / Vocab) <b>${vocabList.length}</b>
+        </button>
+        <button type="button" class="swm-para-tab ${paraSubTab === 'exam' ? 'on' : ''}" data-para-subtab="exam">
+          🎯 Bẫy đề Reading &amp; Listening <b>${examList.length}</b>
+        </button>
+      </div>
+    `;
+
+    if (paraSubTab === 'exam') {
+      const examRowsHtml = examList.map(u => {
+        const pf = extractParaFields(u.raw || {});
+        const altList = splitTermList(pf.synonyms);
+        return `
+          <tr class="${u.learned ? 'is-learned' : ''}">
+            <td class="swm-para-col-main" data-label="📌 Đề thi → 📖 Bài đọc/Nghe">
+              <div class="swm-exam-pair">
+                <div class="swm-exam-line q">
+                  <span class="swm-exam-tag q">Đề</span>
+                  <strong>${esc(pf.questionPhrase)}</strong>
+                  <button type="button" class="swm-para-spk" data-para-spk="${esc(pf.questionPhrase)}" title="Nghe phát âm">🔊</button>
+                </div>
+                ${pf.passagePhrase ? `
+                  <div class="swm-exam-line p">
+                    <span class="swm-exam-tag p">Bài</span>
+                    <span>${esc(pf.passagePhrase)}</span>
+                    <button type="button" class="swm-para-spk" data-para-spk="${esc(pf.passagePhrase)}" title="Nghe phát âm">🔊</button>
+                  </div>
+                ` : ''}
+              </div>
+              <div class="swm-exam-meta">
+                ${pf.trapType ? `<span class="swm-trap-pill">${esc(pf.trapType)}</span>` : ''}
+                ${u.learned ? '<span class="swm-para-done-tag">✓ Đã nắm</span>' : ''}
+              </div>
+            </td>
+            <td class="swm-para-col-syns" data-label="✨ Cách nói khác (Writing/Speaking)">
+              <div class="swm-para-chips">
+                ${altList.length ? altList.map(s => `<button type="button" class="swm-para-chip syn" data-para-spk="${esc(s)}" title="Bấm để nghe phát âm">${esc(s)}</button>`).join('') : '<span class="swm-para-empty">—</span>'}
+              </div>
+              <div class="swm-para-nuance-mobile">
+                ${pf.meaningVi ? `<div class="swm-para-vi" style="font-weight:700;color:var(--ink)">🇻🇳 ${esc(pf.meaningVi)}</div>` : ''}
+                ${pf.nuance ? `<div class="swm-para-nuance-box" style="margin-top:3px">⚠️ ${esc(pf.nuance)}</div>` : ''}
+                ${pf.example ? `<div class="swm-para-ex">💬 ${esc(pf.example)}</div>` : ''}
+              </div>
+            </td>
+            <td class="swm-para-col-nuance" data-label="💡 Nghĩa, Bẫy đề & Cấu trúc">
+              ${pf.meaningVi ? `<div class="swm-para-vi" style="font-weight:700;color:var(--ink)">🇻🇳 ${esc(pf.meaningVi)}</div>` : ''}
+              ${pf.nuance ? `<div class="swm-para-nuance-box" style="margin-top:4px">⚠️ ${esc(pf.nuance)}</div>` : ''}
+              ${pf.example ? `<div class="swm-para-ex">💬 ${esc(pf.example)}</div>` : ''}
+            </td>
+            <td class="swm-para-acts" data-label="Thao tác">
+              <div class="swm-para-act-row">
+                <button type="button" class="icon" data-nb-act="fav:${esc(u.id)}" title="Yêu thích">${u.favorite ? '⭐' : '☆'}</button>
+                <button type="button" class="icon" data-nb-act="learned:${esc(u.id)}" title="${u.learned ? 'Bỏ đánh dấu đã nắm' : 'Đánh dấu đã nắm'}">${u.learned ? '✅' : '○'}</button>
+                <button type="button" class="icon" data-nb-act="edit:${esc(u.id)}" title="Sửa / Ghi chú thêm bẫy đề">✎</button>
+                <button type="button" class="icon" data-nb-act="del:${esc(u.id)}" title="Xóa">🗑</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      return `
+        ${subTabsHtml}
+        <div class="swm-para-bar">
+          <div class="swm-para-stats">
+            <b>🎯 ${examList.length} mẫu bẫy đề Reading &amp; Listening</b> · <b>${learnedCount}</b> đã nắm vững
+            <span class="small" style="display:block;margin-top:2px">💡 Ghi lại cách đề IELTS đánh lừa &amp; đổi cách diễn đạt giữa <b>Trong đề</b> và <b>Trong bài</b>, kèm cấu trúc áp dụng lại cho Writing/Speaking.</span>
+          </div>
+          <div class="swm-para-actions">
+            <button type="button" id="nbAddExamParaBtn">＋ Thêm Bẫy đề mới</button>
+            <button type="button" class="soft" id="nbParaFcExam" ${examList.length ? '' : 'disabled'}>🧠 Flashcard Bẫy đề (${examList.length})</button>
+          </div>
+        </div>
+        ${examList.length ? `
+          <div class="swm-para-table-wrap">
+            <table class="swm-para-table swm-para-responsive">
+              <thead>
+                <tr>
+                  <th class="swm-para-th-main" style="width:34%">📌 Trong đề → 📖 Trong bài &amp; Kiểu bẫy</th>
+                  <th class="swm-para-th-syns" style="width:24%">✨ Cách nói khác (Writing / Speaking)</th>
+                  <th class="swm-para-th-nuance" style="width:30%">💡 Nghĩa, Lưu ý bẫy &amp; Cấu trúc</th>
+                  <th class="swm-para-th-acts" style="width:12%">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>${examRowsHtml}</tbody>
+            </table>
+          </div>
+        ` : `<div class="empty">Không có mục Bẫy đề phù hợp.${otherList.length ? ` <button type="button" class="soft" data-para-subtab="${otherTabKey}" style="margin-left:6px">🔎 Xem ${otherList.length} kết quả ở ${otherTabName} →</button>` : ''}</div>`}
+      `;
+    }
+
+    // Tab 1: Vocab Synonyms & Antonyms (Writing / Listening / Reading)
+    const rowsHtml = vocabList.map(u => {
+      const pf = extractParaFields(u.raw || {});
+      const synList = splitTermList(pf.synonyms);
+      const antList = splitTermList(pf.antonyms);
+      return `
+        <tr class="${u.learned ? 'is-learned' : ''}">
+          <td class="swm-para-col-main" data-label="Từ gốc & Nghĩa">
+            <div class="swm-para-base-wrap">
+              <span class="swm-para-num">${pf.paraNum ? '#' + pf.paraNum : '★'}</span>
+              <strong>${esc(pf.baseWord)}</strong>
+              <button type="button" class="swm-para-spk" data-para-spk="${esc(pf.baseWord)}" title="Nghe phát âm ${esc(pf.baseWord)}">🔊</button>
+              ${u.learned ? '<span class="swm-para-done-tag">✓ Đã thuộc</span>' : ''}
+            </div>
+            <div class="swm-para-mean-inline">
+              ${pf.meaningZh ? `<span class="swm-para-zh">🇨🇳 ${esc(pf.meaningZh)}</span>` : ''}
+              ${pf.meaningVi ? `<span class="swm-para-vi">🇻🇳 ${esc(pf.meaningVi)}</span>` : ''}
+            </div>
+          </td>
+          <td class="swm-para-col-syns" data-label="Đồng nghĩa & Trái nghĩa">
+            <div class="swm-para-chips">
+              ${synList.length ? synList.map(s => `<button type="button" class="swm-para-chip syn" data-para-spk="${esc(s)}" title="Bấm để nghe phát âm">${esc(s)}</button>`).join('') : '<span class="swm-para-empty">—</span>'}
+            </div>
+            ${antList.length ? `
+              <div class="swm-para-ant-row">
+                <span class="swm-para-ant-lbl">🔄 Trái:</span>
+                <div class="swm-para-chips">
+                  ${antList.map(a => `<button type="button" class="swm-para-chip ant" data-para-spk="${esc(a)}" title="Bấm để nghe phát âm">${esc(a)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${pf.nuance || pf.example ? `
+              <div class="swm-para-nuance-mobile">
+                ${pf.nuance ? `<div class="swm-para-nuance-box">⚠️ ${esc(pf.nuance)}</div>` : ''}
+                ${pf.example ? `<div class="swm-para-ex">💬 ${esc(pf.example)}</div>` : ''}
+              </div>
+            ` : ''}
+          </td>
+          <td class="swm-para-col-nuance" data-label="⚠️ Lưu ý sắc thái / Nghĩa khác">
+            ${pf.nuance ? `<div class="swm-para-nuance-box">⚠️ ${esc(pf.nuance)}</div>` : ''}
+            ${pf.example ? `<div class="swm-para-ex">💬 ${esc(pf.example)}</div>` : ''}
+            ${!pf.nuance && !pf.example ? '<span class="swm-para-empty">—</span>' : ''}
+          </td>
+          <td class="swm-para-acts" data-label="Thao tác">
+            <div class="swm-para-act-row">
+              <button type="button" class="icon" data-nb-act="fav:${esc(u.id)}" title="Yêu thích">${u.favorite ? '⭐' : '☆'}</button>
+              <button type="button" class="icon" data-nb-act="learned:${esc(u.id)}" title="${u.learned ? 'Bỏ đánh dấu đã thuộc' : 'Đánh dấu đã thuộc'}">${u.learned ? '✅' : '○'}</button>
+              <button type="button" class="icon" data-nb-act="edit:${esc(u.id)}" title="Sửa / Thêm đồng nghĩa & lưu ý">✎</button>
+              <button type="button" class="icon" data-nb-act="del:${esc(u.id)}" title="Xóa">🗑</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      ${subTabsHtml}
+      <div class="swm-para-bar">
+        <div class="swm-para-stats">
+          Hiển thị <b>${vocabList.length}</b> nhóm Đồng nghĩa · <b>${antCount}</b> có Trái nghĩa · <b>${learnedCount}</b> đã thuộc
+          <span class="small" style="display:block;margin-top:2px">💡 Bấm từng chip từ để nghe phát âm 🔊 · Bấm <b>✎</b> để thêm từ đồng nghĩa, trái nghĩa hoặc lưu ý nghĩa khác.</span>
+        </div>
+        <div class="swm-para-actions">
+          <button type="button" id="nbAddParaBtn">＋ Thêm Đồng nghĩa</button>
+          <button type="button" class="soft" id="nbParaFcSyn" ${vocabList.length ? '' : 'disabled'}>🧠 Flashcard Đồng nghĩa</button>
+          <button type="button" class="soft" id="nbParaFcAnt" ${antCount ? '' : 'disabled'}>🔄 Flashcard Trái nghĩa (${antCount})</button>
+          <button type="button" class="secondary" id="nbParaFcQuiz" ${vocabList.length >= 4 ? '' : 'disabled'}>🎯 Quiz Đồng nghĩa</button>
+        </div>
+      </div>
+      ${vocabList.length ? `
+        <div class="swm-para-table-wrap">
+          <table class="swm-para-table swm-para-responsive">
+            <thead>
+              <tr>
+                <th class="swm-para-th-main" style="width:26%">Từ gốc &amp; 🇨🇳 Trung · 🇻🇳 Việt</th>
+                <th class="swm-para-th-syns" style="width:36%">Đồng nghĩa (Synonyms) &amp; 🔄 Trái nghĩa</th>
+                <th class="swm-para-th-nuance" style="width:26%">⚠️ Lưu ý sắc thái / Nghĩa khác</th>
+                <th class="swm-para-th-acts" style="width:12%">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      ` : `<div class="empty">Không tìm thấy nhóm Đồng nghĩa phù hợp.${otherList.length ? ` <button type="button" class="soft" data-para-subtab="${otherTabKey}" style="margin-left:6px">🔎 Xem ${otherList.length} kết quả ở ${otherTabName} →</button>` : ''}</div>`}
+    `;
+  }
+
+  function shuffleArr(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function openParaphraseFlashcardModal(sourceList, startMode = 'syn') {
+    let mode = startMode; // 'syn' | 'ant' | 'quiz'
+    let deck = [];
+    let idx = 0;
+    let revealed = false;
+    let quizPicked = -1;
+    let quizOpts = [];
+    let streak = 0, correct = 0, total = 0;
+
+    const buildDeck = () => {
+      const base = sourceList.map(u => ({ u, pf: extractParaFields(u.raw || {}) }));
+      const pool = mode === 'ant' ? base.filter(x => x.pf.antonyms) : base;
+      deck = shuffleArr(pool);
+      idx = 0;
+      revealed = false;
+      quizPicked = -1;
+      buildQuizOptions();
+    };
+
+    const buildQuizOptions = () => {
+      quizPicked = -1;
+      if (mode !== 'quiz' || deck.length < 4) { quizOpts = []; return; }
+      const cur = deck[idx];
+      const others = shuffleArr(deck.filter((_, i) => i !== idx)).slice(0, 3);
+      quizOpts = shuffleArr([
+        { isRight: true, text: cur.pf.synonyms || cur.pf.baseWord, label: cur.pf.baseWord },
+        ...others.map(o => ({ isRight: false, text: o.pf.synonyms || o.pf.baseWord, label: o.pf.baseWord }))
+      ]);
+    };
+
+    const draw = () => {
+      const cur = deck[idx];
+      const totalCards = deck.length;
+      const synCount = sourceList.length;
+      const antCount = sourceList.filter(u => extractParaFields(u.raw || {}).antonyms).length;
+
+      let bodyHtml = '';
+      if (!cur) {
+        bodyHtml = `<div class="empty">Chưa có thẻ phù hợp cho chế độ này.</div>`;
+      } else if (mode === 'quiz') {
+        const pf = cur.pf;
+        const pct = total ? Math.round((correct / total) * 100) : 0;
+        bodyHtml = `
+          <div class="swm-quiz-hud">
+            <span class="swm-q-pill">Thẻ <b>${idx + 1}/${totalCards}</b></span>
+            <span class="swm-q-pill">🔥 Chuỗi: <b>${streak}</b></span>
+            <span class="swm-q-pill">🎯 Đúng: <b>${correct}/${total}</b> (${pct}%)</span>
+          </div>
+          <div class="swm-para-fc-card">
+            <div class="swm-para-fc-badge">${pf.paraNum ? 'Nhóm #' + pf.paraNum : 'Paraphrase'} · Chọn nhóm từ ĐỒNG NGHĨA</div>
+            <div class="swm-para-fc-word">
+              ${esc(pf.baseWord)}
+              <button type="button" class="swm-para-spk" data-para-spk="${esc(pf.baseWord)}" title="Nghe phát âm">🔊</button>
+            </div>
+            <div class="swm-para-fc-mean">
+              ${pf.meaningZh ? `<span>🇨🇳 ${esc(pf.meaningZh)}</span>` : ''}
+              ${pf.meaningVi ? `<span>🇻🇳 ${esc(pf.meaningVi)}</span>` : ''}
+            </div>
+            <div class="swm-quiz-mc-grid" style="margin-top:14px">
+              ${quizOpts.map((opt, oi) => {
+                let cls = 'swm-quiz-mc-btn';
+                if (quizPicked >= 0) {
+                  if (opt.isRight) cls += ' is-ok';
+                  else if (oi === quizPicked) cls += ' is-err';
+                  else cls += ' is-dim';
+                }
+                return `<button type="button" class="${cls}" data-pfc-opt="${oi}" ${quizPicked >= 0 ? 'disabled' : ''}>
+                  <span class="swm-mc-key">${String.fromCharCode(65 + oi)}</span>
+                  <span>${esc(opt.text)}</span>
+                </button>`;
+              }).join('')}
+            </div>
+            ${quizPicked >= 0 ? `
+              <div class="swm-quiz-fb ${quizOpts[quizPicked]?.isRight ? 'ok' : 'err'}">
+                ${quizOpts[quizPicked]?.isRight ? '✅ Chuẩn xác!' : `❌ Chưa đúng — Đáp án: <b>${esc(pf.synonyms)}</b>`}
+                ${pf.antonyms ? `<div style="margin-top:6px;font-size:12.5px">🔄 Trái nghĩa: <b>${esc(pf.antonyms)}</b></div>` : ''}
+                ${pf.nuance ? `<div style="margin-top:5px;font-size:12.5px">⚠️ ${esc(pf.nuance)}</div>` : ''}
+              </div>
+              <div class="row" style="justify-content:center;margin-top:12px">
+                <button type="button" id="pfcNext">Câu tiếp theo →</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      } else {
+        const pf = cur.pf;
+        const synChips = splitTermList(pf.synonyms);
+        const antChips = splitTermList(pf.antonyms);
+        const isAnt = mode === 'ant';
+        const isExam = mode === 'exam';
+        bodyHtml = `
+          <div class="swm-quiz-hud">
+            <span class="swm-q-pill">Thẻ <b>${idx + 1}/${totalCards}</b></span>
+            <span class="swm-q-pill">${isExam ? '🎯 Bẫy đề Reading & Listening' : (isAnt ? '🔄 Ôn Trái nghĩa (Antonyms)' : '🧠 Ôn Đồng nghĩa (Synonyms)')}</span>
+            ${cur.u.learned ? '<span class="swm-q-pill">✅ Đã thuộc</span>' : ''}
+          </div>
+          <div class="swm-para-fc-card">
+            <div class="swm-para-fc-badge">${isExam ? (esc(pf.trapType) || '🎯 Bẫy đề thi') : (pf.paraNum ? 'Nhóm #' + pf.paraNum : 'Paraphrase')}</div>
+            <div class="swm-para-fc-word">
+              ${isExam ? '<span class="swm-exam-tag q" style="font-size:12px">Đề</span>' : ''}
+              ${esc(isExam ? pf.questionPhrase : pf.baseWord)}
+              <button type="button" class="swm-para-spk" data-para-spk="${esc(isExam ? pf.questionPhrase : pf.baseWord)}" title="Nghe phát âm">🔊</button>
+            </div>
+            ${isAnt && synChips.length ? `
+              <div class="swm-para-chips" style="justify-content:center;margin-top:6px">
+                ${synChips.map(s => `<button type="button" class="swm-para-chip syn" data-para-spk="${esc(s)}">${esc(s)}</button>`).join('')}
+              </div>
+            ` : ''}
+            <div class="swm-para-fc-mean">
+              ${pf.meaningZh ? `<span>🇨🇳 ${esc(pf.meaningZh)}</span>` : ''}
+              ${pf.meaningVi ? `<span>🇻🇳 ${esc(pf.meaningVi)}</span>` : ''}
+            </div>
+            <div class="small" style="margin-top:8px;text-align:center">
+              ${isExam
+                ? 'Trong bài đọc / audio, đề IELTS sẽ paraphrase cụm này thành gì? Nghĩ thử trước khi lật thẻ nhé ♡'
+                : (isAnt ? 'Hãy nhớ ra từ TRÁI NGHĨA (Antonyms) của từ này trước khi lật thẻ nhé ♡' : 'Hãy nhớ ra các từ ĐỒNG NGHĨA (Paraphrases) của từ này trước khi lật thẻ nhé ♡')}
+            </div>
+            ${!revealed ? `
+              <div class="row" style="justify-content:center;margin-top:16px">
+                <button type="button" id="pfcReveal">👀 Hiện đáp án</button>
+              </div>
+            ` : `
+              <div class="swm-para-fc-ans">
+                ${isExam && pf.passagePhrase ? `
+                  <div class="swm-para-fc-sec-lbl">📖 Trong bài đọc / Audio:</div>
+                  <div style="font-size:17px;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:10px">
+                    <span>${esc(pf.passagePhrase)}</span>
+                    <button type="button" class="swm-para-spk" data-para-spk="${esc(pf.passagePhrase)}">🔊</button>
+                  </div>
+                ` : ''}
+                ${!isAnt && synChips.length ? `
+                  <div class="swm-para-fc-sec-lbl">${isExam ? '✨ Cách nói khác (Áp dụng Writing & Speaking):' : '🔁 Từ đồng nghĩa (Synonyms):'}</div>
+                  <div class="swm-para-chips" style="justify-content:center">
+                    ${synChips.map(s => `<button type="button" class="swm-para-chip syn" data-para-spk="${esc(s)}">${esc(s)} 🔊</button>`).join('')}
+                  </div>
+                ` : ''}
+                ${antChips.length ? `
+                  <div class="swm-para-fc-sec-lbl" style="margin-top:10px">🔄 Từ trái nghĩa (Antonyms):</div>
+                  <div class="swm-para-chips" style="justify-content:center">
+                    ${antChips.map(a => `<button type="button" class="swm-para-chip ant" data-para-spk="${esc(a)}">${esc(a)} 🔊</button>`).join('')}
+                  </div>
+                ` : ''}
+                ${pf.nuance ? `<div class="swm-para-nuance-box" style="margin-top:10px;text-align:left">⚠️ <b>${isExam ? 'Lưu ý bẫy đề:' : 'Lưu ý sắc thái / nghĩa khác:'}</b> ${esc(pf.nuance)}</div>` : ''}
+                ${pf.example ? `<div class="swm-para-ex" style="margin-top:6px;text-align:left">💬 ${esc(pf.example)}</div>` : ''}
+              </div>
+              <div class="row" style="justify-content:center;gap:8px;margin-top:14px;flex-wrap:wrap">
+                <button type="button" class="secondary" id="pfcAgain">😵 Chưa nhớ (ôn lại)</button>
+                <button type="button" id="pfcGotIt">✅ Đã thuộc &amp; Tiếp theo →</button>
+              </div>
+            `}
+          </div>
+          <div class="row" style="justify-content:space-between;margin-top:10px">
+            <button type="button" class="secondary" id="pfcPrev" ${idx === 0 ? 'disabled' : ''}>← Thẻ trước</button>
+            <button type="button" class="soft" id="pfcShuffle">🔀 Trộn lại</button>
+            <button type="button" class="secondary" id="pfcSkip">Bỏ qua →</button>
+          </div>
+        `;
+      }
+
+      paraFcDlg.innerHTML = `
+        <div class="d-head">
+          <h3>${mode === 'exam' ? '🎯 Ôn tập Bẫy đề Reading & Listening' : '🔁 Ôn tập Paraphrase (Đồng nghĩa & Trái nghĩa)'}</h3>
+          <button type="button" class="icon" id="pfcClose">✕</button>
+        </div>
+        ${mode !== 'exam' ? `
+          <div class="chips" style="margin:6px 0 10px">
+            <button type="button" class="${mode === 'syn' ? '' : 'secondary'}" data-pfc-mode="syn" style="padding:5px 11px;font-size:12px">🧠 Flashcard Đồng nghĩa (${synCount})</button>
+            <button type="button" class="${mode === 'ant' ? '' : 'secondary'}" data-pfc-mode="ant" ${antCount ? '' : 'disabled'} style="padding:5px 11px;font-size:12px">🔄 Flashcard Trái nghĩa (${antCount})</button>
+            <button type="button" class="${mode === 'quiz' ? '' : 'secondary'}" data-pfc-mode="quiz" ${synCount >= 4 ? '' : 'disabled'} style="padding:5px 11px;font-size:12px">🎯 Quiz 4 lựa chọn</button>
+          </div>
+        ` : ''}
+        ${bodyHtml}
+      `;
+
+      const closeBtn = document.getElementById('pfcClose');
+      if (closeBtn) closeBtn.onclick = () => paraFcDlg.close();
+
+      paraFcDlg.querySelectorAll('[data-pfc-mode]').forEach(b => {
+        b.onclick = () => {
+          mode = b.dataset.pfcMode;
+          streak = 0; correct = 0; total = 0;
+          buildDeck();
+          draw();
+        };
+      });
+
+      const revBtn = document.getElementById('pfcReveal');
+      if (revBtn) revBtn.onclick = () => { revealed = true; draw(); };
+
+      const nextCard = () => {
+        idx = (idx + 1) % deck.length;
+        revealed = false;
+        buildQuizOptions();
+        draw();
+      };
+
+      const prevBtn = document.getElementById('pfcPrev');
+      if (prevBtn) prevBtn.onclick = () => { if (idx > 0) { idx--; revealed = false; buildQuizOptions(); draw(); } };
+
+      const skipBtn = document.getElementById('pfcSkip');
+      if (skipBtn) skipBtn.onclick = nextCard;
+
+      const nextBtn = document.getElementById('pfcNext');
+      if (nextBtn) nextBtn.onclick = nextCard;
+
+      const shufBtn = document.getElementById('pfcShuffle');
+      if (shufBtn) shufBtn.onclick = () => { buildDeck(); draw(); };
+
+      const againBtn = document.getElementById('pfcAgain');
+      if (againBtn) againBtn.onclick = () => {
+        // Re-queue current card a few slots later for spaced reinforcement
+        const curItem = deck[idx];
+        const insertAt = Math.min(deck.length, idx + 4);
+        deck.splice(insertAt, 0, curItem);
+        nextCard();
+      };
+
+      const gotItBtn = document.getElementById('pfcGotIt');
+      if (gotItBtn) gotItBtn.onclick = () => {
+        const list = SWM.getNotes();
+        const found = list.find(x => x.id === cur.u.id);
+        if (found && !found.learned) {
+          found.learned = true;
+          found.updatedAt = new Date().toISOString();
+          SWM.saveNotes(list);
+          cur.u.learned = true;
+          renderNotebook();
+        }
+        nextCard();
+      };
+
+      paraFcDlg.querySelectorAll('[data-pfc-opt]').forEach(btn => {
+        btn.onclick = () => {
+          if (quizPicked >= 0) return;
+          quizPicked = Number(btn.dataset.pfcOpt);
+          total++;
+          if (quizOpts[quizPicked]?.isRight) { correct++; streak++; }
+          else { streak = 0; }
+          draw();
+        };
+      });
+    };
+
+    buildDeck();
+    draw();
+    if (!paraFcDlg.open) paraFcDlg.showModal();
   }
 
   function renderNotebook() {
@@ -485,7 +1130,7 @@
     } else {
       const filtered = all.filter(u =>
         (!fQuery || [u.title, u.body, u.source, ...(u.topics || []), ...(u.tags || [])].some(s => String(s || '').toLowerCase().includes(fQuery.toLowerCase()))) &&
-        (!fType || u.type === fType) &&
+        (fType ? u.type === fType : u.type !== 'paraphrase') &&
         (!fSkill || u.skill === fSkill) &&
         (!fTopic || (u.topics || []).includes(fTopic)) &&
         (!fTag || (u.tags || []).includes(fTag)) &&
@@ -521,8 +1166,11 @@
             </select>
             <input id="nbFDate" type="date" value="${esc(fDate)}" style="width:auto" title="Lọc theo ngày tạo">
           </div>
-          <div class="small" style="margin-bottom:8px">Hiển thị <b>${filtered.length}</b> / ${all.length} ghi chú tổng hợp (Vocabulary, Sentence, Ideas, Writing, Speaking, Tips, Grammar, Dictation).</div>
-          ${filtered.length ? filtered.slice(0, 60).map(renderNoteCard).join('') : '<div class="empty">Không tìm thấy ghi chú phù hợp. Bấm “＋ Quick Add Note” để lưu kiến thức mới nhé ♡</div>'}
+          ${fType === 'paraphrase'
+            ? renderParaphraseTable(filtered)
+            : `<div class="small" style="margin-bottom:8px">Hiển thị <b>${filtered.length}</b> / ${all.length} ghi chú tổng hợp (Vocabulary, Sentence, Ideas, Writing, Speaking, Tips, Grammar, Dictation).</div>
+               ${filtered.length ? filtered.slice(0, 60).map(renderNoteCard).join('') : '<div class="empty">Không tìm thấy ghi chú phù hợp. Bấm “＋ Quick Add Note” để lưu kiến thức mới nhé ♡</div>'}`
+          }
         </div>
       `;
     }
@@ -554,8 +1202,18 @@
     const tb = e.target.closest('[data-nbtab]');
     if (tb) { nbTab = tb.dataset.nbtab; activeTopicHub = ''; renderNotebook(); return; }
     if (e.target.id === 'nbQuickTop' || e.target.id === 'nbNewBtn' || e.target.id === 'nbAddInTopic') {
-      openQuickAddModal('ideas'); return;
+      openQuickAddModal(fType === 'paraphrase' ? 'paraphrase' : 'ideas'); return;
     }
+    const pst = e.target.closest('[data-para-subtab]');
+    if (pst) { paraSubTab = pst.dataset.paraSubtab; renderNotebook(); return; }
+    if (e.target.id === 'nbAddParaBtn') { openQuickAddModal('paraphrase', { type: 'paraphrase', paraGroup: 'vocab' }); return; }
+    if (e.target.id === 'nbAddExamParaBtn') { openQuickAddModal('paraphrase', { type: 'paraphrase', paraGroup: 'exam' }); return; }
+    if (e.target.id === 'nbParaFcSyn') { openParaphraseFlashcardModal(lastVocabParaphrases, 'syn'); return; }
+    if (e.target.id === 'nbParaFcAnt') { openParaphraseFlashcardModal(lastVocabParaphrases, 'ant'); return; }
+    if (e.target.id === 'nbParaFcQuiz') { openParaphraseFlashcardModal(lastVocabParaphrases, 'quiz'); return; }
+    if (e.target.id === 'nbParaFcExam') { openParaphraseFlashcardModal(lastExamParaphrases, 'exam'); return; }
+    const spkBtn = e.target.closest('[data-para-spk]');
+    if (spkBtn) { e.stopPropagation(); speakParaText(spkBtn.dataset.paraSpk); return; }
     if (e.target.id === 'nbBackTopics') { activeTopicHub = ''; renderNotebook(); return; }
     const th = e.target.closest('[data-nb-tophub]');
     if (th) { nbTab = 'topics'; activeTopicHub = th.dataset.nbTophub; if (view !== 'notebook') setView('notebook'); else renderNotebook(); return; }

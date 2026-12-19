@@ -67,6 +67,14 @@
     sec = Math.max(0, Math.floor(Number(sec) || 0));
     return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   };
+  const fmtBlogDate = (iso, withTime = false) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+    const pad = n => String(n).padStart(2, '0');
+    const day = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    return withTime ? `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` : day;
+  };
 
   let blogDlg = document.getElementById('swmBlogDlg');
   if (!blogDlg) {
@@ -917,13 +925,23 @@
           <h1 class="swm-blog-read-title">${escH(b.title)}</h1>
           ${b.subtitle ? `<p class="swm-blog-read-sub">${escH(b.subtitle)}</p>` : ''}
 
-          <div class="chips" style="margin:8px 0 12px">
+          <div class="chips" style="margin:8px 0 8px">
             <span class="chip topic">📂 ${escH(b.category || 'Personal Learning Journal')}</span>
-            ${b.source ? `<span class="chip">🎬 ${escH(b.source)}</span>` : ''}
-            <span class="chip">📅 ${(b.updatedAt || b.createdAt || '').slice(0, 10)}</span>
+            ${(b.source || b.sourceTitle) ? `<span class="chip">🎬 ${escH(b.source || b.sourceTitle)}</span>` : ''}
+            <span class="chip" title="Ngày đăng bài">📅 Ngày viết: ${escH(fmtBlogDate(b.createdAt || b.updatedAt, true))}</span>
+            ${(b.updatedAt && b.createdAt && b.updatedAt !== b.createdAt) ? `<span class="chip syn" title="Lần cập nhật gần nhất">🔄 Cập nhật: ${escH(fmtBlogDate(b.updatedAt, true))}</span>` : ''}
+            ${(Number(b.editCount) > 0) ? `<span class="chip">✏️ Chỉnh sửa ${Number(b.editCount)} lần</span>` : ''}
             ${(b.tags || []).map(t => `<span class="chip">#${escH(t)}</span>`).join('')}
             ${savedLinks.length ? `<button type="button" class="chip syn" id="blShowSavedKb">📚 Saved to Knowledge Base: ${savedLinks.length} items</button>` : ''}
           </div>
+          ${(Array.isArray(b.editHistory) && b.editHistory.length) ? `
+            <details class="small" style="margin:0 0 12px;background:var(--bg,#FFF9F7);padding:6px 10px;border-radius:10px;border:1px solid var(--line)">
+              <summary style="cursor:pointer;font-weight:700;color:var(--accent,#A52A42)">🕒 Lịch sử đăng &amp; cập nhật bài viết (${b.editHistory.length} mốc)</summary>
+              <ul style="margin:6px 0 2px;padding-left:18px">
+                ${b.editHistory.slice(0, 10).map(h => `<li><b>${escH(fmtBlogDate(h.at, true))}</b> — ${escH(h.note || 'Cập nhật bài viết')}</li>`).join('')}
+              </ul>
+            </details>
+          ` : ''}
 
           <div class="swm-rd-player" style="margin-bottom:14px">
             <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
@@ -1039,7 +1057,11 @@
             <article class="swm-hub-card">
               <div class="row" style="justify-content:space-between;align-items:flex-start;gap:6px">
                 <strong class="lnk swm-card-title" data-bl-read="${escH(b.id)}">${b.favorite ? '⭐ ' : ''}${escH(b.title)}</strong>
-                <span class="small">${(b.updatedAt || b.createdAt || '').slice(0, 10)}</span>
+              </div>
+              <div class="small" style="margin-top:3px;opacity:.85">
+                📅 Viết: <b>${escH(fmtBlogDate(b.createdAt || b.updatedAt))}</b>
+                ${(b.updatedAt && b.createdAt && b.updatedAt !== b.createdAt) ? ` · 🔄 Cập nhật: <b>${escH(fmtBlogDate(b.updatedAt, true))}</b>` : ''}
+                ${(Number(b.editCount) > 0) ? ` · ✏️ ${Number(b.editCount)} lần` : ''}
               </div>
               ${b.subtitle ? `<div class="small" style="font-weight:600;margin-top:2px">${escH(b.subtitle)}</div>` : ''}
               ${preview ? `<p class="small" style="margin:6px 0">${escH(preview)}${preview.length >= 150 ? '…' : ''}</p>` : ''}
@@ -1207,10 +1229,27 @@
       const nowIso = new Date().toISOString();
       if (activeBlogId) {
         const i = list.findIndex(x => x.id === activeBlogId);
-        if (i >= 0) list[i] = Object.assign({}, list[i], data, { updatedAt: nowIso });
+        if (i >= 0) {
+          const prev = list[i];
+          const prevHist = Array.isArray(prev.editHistory) ? prev.editHistory.slice() : (prev.createdAt ? [{ at: prev.createdAt, note: 'Đăng bài mới' }] : []);
+          prevHist.unshift({ at: nowIso, note: 'Cập nhật nội dung bài viết' });
+          list[i] = Object.assign({}, prev, data, {
+            updatedAt: nowIso,
+            editCount: (Number(prev.editCount) || 0) + 1,
+            editHistory: prevHist.slice(0, 15)
+          });
+        }
       } else {
         const id = 'bl-' + Date.now();
-        list.unshift(Object.assign({ id, createdAt: nowIso, updatedAt: nowIso, savedKbLinks: [], favorite: false }, data));
+        list.unshift(Object.assign({
+          id,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          editCount: 0,
+          editHistory: [{ at: nowIso, note: 'Đăng bài mới' }],
+          savedKbLinks: [],
+          favorite: false
+        }, data));
         activeBlogId = id;
         localStorage.removeItem(DRAFT_KEY);
       }
@@ -1240,6 +1279,15 @@
         renderBlog();
       }
     };
+
+    el.querySelectorAll('a[href="#open-paraphrases"]').forEach(a => {
+      a.addEventListener('click', e => {
+        e.preventDefault();
+        if (window.SWMNotebook && typeof SWMNotebook.openFilterType === 'function') {
+          SWMNotebook.openFilterType('paraphrase');
+        }
+      });
+    });
 
     const kbBtn = el.querySelector('#blShowSavedKb');
     if (kbBtn) kbBtn.onclick = () => {

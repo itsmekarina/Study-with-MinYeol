@@ -569,7 +569,7 @@
         : m === 'due' ? dueList()
         : items.filter(x => x.status === 'done' && x.phrase && (m === 'difficult' ? (x.difficult === '1' || x.difficult === true) : (x.favorite === '1' || x.favorite === true)));
       deck = baseList.filter(x =>
-        (!l || x.lang === l) &&
+        (l ? x.lang === l : x.lang !== 'zh') &&
         (({ cloze: clozable, rev: y => !!(y.meaning || y.definition), quiz_type: y => !!(y.meaning || y.definition), quiz_mc: y => !!(y.meaning || y.definition) }[sty] || (() => true))(x)) &&
         (!top || topicOf(x) === top)
       );
@@ -672,7 +672,7 @@
   function enhanceLibrary() {
     const statsBar = document.getElementById('swmLibStats');
     if (statsBar) {
-      const words = items.filter(x => x.kind !== 'Mẫu câu');
+      const words = items.filter(x => x.kind !== 'Mẫu câu' && x.lang !== 'zh');
       const favs = words.filter(x => x.favorite === '1' || x.favorite === true).length;
       const diffs = words.filter(x => x.difficult === '1' || x.difficult === true).length;
       const mastered = words.filter(x => x.srs && x.srs.box >= 3).length;
@@ -695,7 +695,7 @@
 
     let lib = items.filter(x =>
       (!lq || [x.phrase, x.meaning, x.context, x.title, x.chapter, x.notes, x.pronunciation, x.source, x.synonyms, x.antonyms, x.idioms, x.definition, x.speaking, x.writing, x.example, x.level, x.pos, sensesText6(x)].some(s => (s || '').toLowerCase().includes(lq))) &&
-      (!ll || x.lang === ll) &&
+      (ll ? x.lang === ll : x.lang !== 'zh') &&
       x.kind !== 'Mẫu câu' &&
       (!lk || (lk === 'auto' ? (x.auto === '1' && !x.meaning) : vtypeOf(x) === lk)) &&
       (!st || x.status === st) &&

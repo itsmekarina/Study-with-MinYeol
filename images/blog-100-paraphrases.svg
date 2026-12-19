@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="760" height="280" role="img" aria-label="100 Nhóm Paraphrase IELTS Listening &amp; Reading Anh Trung Việt">
+  <defs>
+    <linearGradient id="bgP" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF9F7"/>
+      <stop offset="55%" stop-color="#FCEBED"/>
+      <stop offset="100%" stop-color="#F5E8FF"/>
+    </linearGradient>
+    <filter id="shP" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#A52A42" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+  <rect width="760" height="280" rx="24" fill="url(#bgP)" stroke="#F4C2CE" stroke-width="2"/>
+  <rect x="260" y="22" width="240" height="26" rx="13" fill="#FFFFFF" stroke="#F0BCC8"/>
+  <text x="380" y="39" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#A52A42">🔁 IELTS LISTENING &amp; READING</text>
+  <text x="380" y="78" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#A52A42">100 NHÓM ĐỒNG NGHĨA PARAPHRASE TẦN SUẤT CAO ♡</text>
+  <text x="380" y="102" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" fill="#7A5C63">我愿称最适用于雅思听阅的100组高频同义替换 · Học song song 3 ngôn ngữ 🇬🇧 English · 🇨🇳 中文 · 🇻🇳 Tiếng Việt</text>
+
+  <!-- 4 Cute Pastel Part Cards -->
+  <g font-family="system-ui, sans-serif" filter="url(#shP)">
+    <rect x="28" y="128" width="164" height="118" rx="16" fill="#FFFFFF" stroke="#EAB308" stroke-width="1.6"/>
+    <rect x="42" y="140" width="76" height="22" rx="11" fill="#FEF08A"/>
+    <text x="80" y="155" text-anchor="middle" font-size="11" font-weight="800" fill="#713F12">Nhóm 1–25</text>
+    <text x="42" y="182" font-size="12.5" font-weight="800" fill="#4A2B33">Cốt lõi &amp; Hành động</text>
+    <text x="42" y="202" font-size="11" fill="#7A5C63">crucial · surge · tackle</text>
+    <text x="42" y="220" font-size="11" fill="#7A5C63">foster · impede · ample</text>
+
+    <rect x="208" y="128" width="164" height="118" rx="16" fill="#FFFFFF" stroke="#EC4899" stroke-width="1.6"/>
+    <rect x="222" y="140" width="82" height="22" rx="11" fill="#FBCFE8"/>
+    <text x="263" y="155" text-anchor="middle" font-size="11" font-weight="800" fill="#831843">Nhóm 26–50</text>
+    <text x="222" y="182" font-size="12.5" font-weight="800" fill="#4A2B33">Tính từ &amp; Học thuật</text>
+    <text x="222" y="202" font-size="11" fill="#7A5C63">scarce · adaptable</text>
+    <text x="222" y="220" font-size="11" fill="#7A5C63">comprise · syllabus</text>
+
+    <rect x="388" y="128" width="164" height="118" rx="16" fill="#FFFFFF" stroke="#22C55E" stroke-width="1.6"/>
+    <rect x="402" y="140" width="82" height="22" rx="11" fill="#BBF7D0"/>
+    <text x="443" y="155" text-anchor="middle" font-size="11" font-weight="800" fill="#14532D">Nhóm 51–75</text>
+    <text x="402" y="182" font-size="12.5" font-weight="800" fill="#4A2B33">Phân tích &amp; Chiến lược</text>
+    <text x="402" y="202" font-size="11" fill="#7A5C63">alleviate · evaluate</text>
+    <text x="402" y="220" font-size="11" fill="#7A5C63">rudimentary · devise</text>
+
+    <rect x="568" y="128" width="164" height="118" rx="16" fill="#FFFFFF" stroke="#A855F7" stroke-width="1.6"/>
+    <rect x="582" y="140" width="88" height="22" rx="11" fill="#E9D5FF"/>
+    <text x="626" y="155" text-anchor="middle" font-size="11" font-weight="800" fill="#581C87">Nhóm 76–100</text>
+    <text x="582" y="182" font-size="12.5" font-weight="800" fill="#4A2B33">Mức độ &amp; Từ nối</text>
+    <text x="582" y="202" font-size="11" fill="#7A5C63">flair · deteriorate</text>
+    <text x="582" y="220" font-size="11" fill="#7A5C63">prior to · hence · roughly</text>
+  </g>
+</svg>

@@ -153,20 +153,28 @@
       });
     });
 
-    // 4. Paraphrases (6 rows) -> IELTS Notebook (type: paraphrase)
+    // 4. Paraphrases (6 rows) -> IELTS Notebook (type: paraphrase, paraGroup: 'exam')
     (B.paraphrases || []).forEach(p => {
       report.paraphrases++;
       if (noteById.has(p.id)) { report.duplicatesMerged++; return; }
       notes.push({
         id: p.id,
         type: 'paraphrase',
+        paraGroup: 'exam',
         title: `${p.original} ↔ ${p.inText}`,
+        questionPhrase: p.original || '',
+        passagePhrase: p.inText || '',
+        baseWord: p.original || '',
+        synonyms: p.alternatives || '',
+        meaningVi: p.meaning || '',
+        trapType: p.paraType || '🔁 Cụm ↔ cụm',
+        nuance: '',
         mainIdea: `Trong đề: ${p.original}\nTrong bài: ${p.inText}\nCách nói khác: ${p.alternatives || '—'}`,
         explanation: `Nghĩa chung: ${p.meaning || '—'} (${p.paraType || 'Paraphrase'})`,
         example: [p.frame, p.mySentence ? 'Câu của mình: ' + p.mySentence : ''].filter(Boolean).join('\n'),
         skill: mapSkill(p.skill),
         topics: p.topic ? [p.topic] : ['Paraphrase'],
-        tags: ['Paraphrase', 'GoogleSheets'],
+        tags: ['Paraphrase', 'ExamTrap', 'GoogleSheets'],
         source: p.source || 'Google Sheets · Paraphrase',
         favorite: false,
         learned: false,
