@@ -42,21 +42,56 @@
     }
   });
 
-  // ===== 2. CHINESE LEARNING CENTER (HSK) =====
+  // ===== 2. CHINESE LEARNING CENTER (HSK + SEPARATE TRADITIONAL FOOTWEAR SPECIALIZED VOCAB) =====
   let zhTab = 'vocab';
   let zhHskFilter = '';
   let zhSearchQ = '';
+  let zhFwCatFilter = '';
+  let zhFwSearchQ = '';
+
+  const EXTRA_FW_ZH = new Set(['差異量', '領用量', '核發量', '用量單位', '成品鞋', '鞋頭', '鞋面', '鞋底', '鞋帶', '鞋墊', '鞋舌', '港寶', '楦頭', '中底', '膠底']);
+  let _fwZhSetCache = null;
+  function getFwZhSet() {
+    if (_fwZhSetCache) return _fwZhSetCache;
+    const s = new Set(EXTRA_FW_ZH);
+    if (window.SWM_FOOTWEAR_DATA && Array.isArray(SWM_FOOTWEAR_DATA.zhTerms)) {
+      SWM_FOOTWEAR_DATA.zhTerms.forEach(t => { if (t && t.zh) s.add(String(t.zh).trim()); });
+    }
+    _fwZhSetCache = s;
+    return s;
+  }
+
+  function isFootwearZh(x) {
+    if (!x) return false;
+    const id = String(x.id || '');
+    const src = String(x.source || '');
+    const notes = String(x.notes || '');
+    const lvl = String(x.level || '');
+    const ph = String(x.phrase || '').trim();
+    if (id.startsWith('fw-zh-') || src.includes('Chuyên ngành Giày') || notes.includes('#Footwear') || lvl.startsWith('Giày')) return true;
+    if (ph && getFwZhSet().has(ph)) return true;
+    return false;
+  }
 
   function renderChinese() {
     const el = document.getElementById('chineseView');
     if (!el) return;
     const p = SWM.getPrefs();
     const data = SWM.getChinese();
-    const zhWords = items.filter(x => x.lang === 'zh' && x.kind !== 'Mẫu câu');
+    const allZhWords = items.filter(x => x.lang === 'zh' && x.kind !== 'Mẫu câu');
+    const fwZhWords = allZhWords.filter(isFootwearZh);
+    const hskWords = allZhWords.filter(x => !isFootwearZh(x));
     const qLower = zhSearchQ.trim().toLowerCase();
-    const filteredWords = zhWords.filter(x =>
+    const filteredHsk = hskWords.filter(x =>
       (!zhHskFilter || (x.level || '').toUpperCase().includes(zhHskFilter)) &&
       (!qLower || [x.phrase, x.pronunciation, x.meaning, x.definition, x.synonyms, x.notes].some(s => String(s || '').toLowerCase().includes(qLower)))
+    );
+
+    const fwQLower = zhFwSearchQ.trim().toLowerCase();
+    const fwTopics = [...new Set(fwZhWords.map(x => x.topic || '').filter(Boolean))];
+    const filteredFw = fwZhWords.filter(x =>
+      (!zhFwCatFilter || (x.topic || '') === zhFwCatFilter) &&
+      (!fwQLower || [x.phrase, x.pronunciation, x.meaning, x.definition, x.example, x.notes, x.topic].some(s => String(s || '').toLowerCase().includes(fwQLower)))
     );
 
     let body = '';
@@ -64,20 +99,20 @@
       body = `
         <div class="panel">
           <div class="panel-head">
-            <h3>🀄 Từ vựng HSK (Kho dữ liệu dùng chung EN · 中文 · VI)</h3>
+            <h3>🀄 Từ vựng HSK (Giản thể · Kho dùng chung EN · 中文 · VI)</h3>
             <div class="row">
               <input id="zhSearchQ" value="${esc(zhSearchQ)}" placeholder="🔍 Tìm chữ Hán, Pinyin, tiếng Việt, English..." style="min-width:200px;flex:1">
               <select id="zhHskSel" style="width:auto">
-                <option value="">Mọi cấp HSK (${zhWords.length})</option>
+                <option value="">Mọi cấp HSK (${hskWords.length})</option>
                 ${[1, 2, 3, 4, 5, 6].map(n => `<option value="HSK ${n}" ${zhHskFilter === 'HSK ' + n ? 'selected' : ''}>HSK ${n}</option>`).join('')}
               </select>
-              <button type="button" data-zh-act="addWord">＋ Thêm từ tiếng Trung</button>
+              <button type="button" data-zh-act="addWord">＋ Thêm từ HSK</button>
               <button type="button" class="soft" data-zh-act="fcZh">🧠 Ôn Flashcard 中文</button>
             </div>
           </div>
-          ${filteredWords.length ? `<div class="table-wrap"><table>
+          ${filteredHsk.length ? `<div class="table-wrap"><table>
             <thead><tr><th style="width:40px"></th><th>Chữ Hán</th><th>Pinyin</th><th>Nghĩa Việt · 🇬🇧 English</th><th style="width:76px">HSK</th><th style="width:56px"></th></tr></thead>
-            <tbody>${filteredWords.map(w => `<tr>
+            <tbody>${filteredHsk.map(w => `<tr>
               <td><button class="icon" data-speak="${esc(w.id)}">🔊</button></td>
               <td><strong class="lnk" data-open="${esc(w.id)}" style="font-size:18px">${esc(w.phrase)}</strong></td>
               <td style="font-size:12.5px">${esc(w.pronunciation || '—')}</td>
@@ -89,7 +124,54 @@
               <td><span class="pill">${esc(w.level || 'HSK')}</span></td>
               <td><button class="secondary" style="padding:4px 8px;font-size:12px" data-edit="${esc(w.id)}">Sửa</button></td>
             </tr>`).join('')}</tbody>
-          </table></div>` : '<div class="empty">Không tìm thấy từ tiếng Trung phù hợp. Bấm “＋ Thêm từ tiếng Trung” để bổ sung vào Kho từ vựng dùng chung nhé ♡</div>'}
+          </table></div>` : '<div class="empty">Không tìm thấy từ HSK phù hợp. Từ vựng Chuyên ngành Giày (Phồn thể) được lưu tách riêng ở tab “👟 Chuyên ngành Giày · 繁體” bên cạnh nhé ♡</div>'}
+        </div>
+      `;
+    } else if (zhTab === 'footwear_zh') {
+      body = `
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 style="margin-bottom:4px">👟 Từ vựng Chuyên ngành Giày · 繁體中文 (Phồn thể)</h3>
+              <div class="small" style="color:var(--muted)">Lưu riêng biệt với HSK · Toàn bộ ${fwZhWords.length} thuật ngữ đều là <b>Chữ Phồn thể (Traditional Chinese)</b>, đồng bộ trực tiếp với Kho từ vựng &amp; Mô hình 3D Giày.</div>
+            </div>
+            <div class="row">
+              <button type="button" class="soft" data-open-footwear-3d="1">🧊 Mở Mô hình 3D Giày</button>
+              <button type="button" data-zh-act="addFwWord">＋ Thêm từ Phồn thể</button>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
+            <input id="zhFwSearchQ" value="${esc(zhFwSearchQ)}" placeholder="🔍 Tìm Phồn thể (鞋頭, 港寶...), Pinyin, tiếng Việt, English, mã #01..." style="min-width:220px;flex:1">
+            <select id="zhFwCatSel" style="width:auto;max-width:260px">
+              <option value="">Tất cả nhóm chuyên ngành (${fwZhWords.length})</option>
+              ${fwTopics.map(t => `<option value="${esc(t)}" ${zhFwCatFilter === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+            </select>
+          </div>
+          ${filteredFw.length ? `<div class="table-wrap"><table>
+            <thead><tr><th style="width:40px"></th><th>繁體中文 (Phồn thể)</th><th>Pinyin</th><th>Nghĩa Việt · 🇬🇧 English</th><th style="width:120px">Nhóm / 3D</th><th style="width:54px"></th></tr></thead>
+            <tbody>${filteredFw.map(w => {
+              const codeMatch = String(w.example || w.notes || '').match(/#\d{2}/);
+              const partCode = codeMatch ? codeMatch[0] : '';
+              return `<tr>
+                <td><button class="icon" data-say="${esc(w.phrase)}" data-lang="zh-TW" title="Phát âm Phồn thể">🔊</button></td>
+                <td>
+                  <strong class="lnk" data-open="${esc(w.id)}" style="font-size:18px">${esc(w.phrase)}</strong>
+                  <div><span class="pill" style="font-size:10px;background:#fff0f6;color:#9d2458">繁體 · Chuyên ngành</span></div>
+                </td>
+                <td style="font-size:12.5px">${esc(w.pronunciation || '—')}</td>
+                <td>
+                  <div><b>${esc(w.meaning || '—')}</b></div>
+                  ${w.definition ? `<div class="small" style="color:var(--accent);font-weight:600;margin-top:2px">🇬🇧 ${esc(w.definition)}</div>` : ''}
+                  ${w.example ? `<div class="small">${esc(w.example)}</div>` : ''}
+                </td>
+                <td>
+                  <div class="small">${esc((w.topic || 'Giày').replace(/^👟\s*/, ''))}</div>
+                  ${partCode ? `<button type="button" class="soft swm-xs-btn" style="margin-top:4px" data-open-footwear-part="${esc(partCode)}">🧊 Xem 3D ${esc(partCode)}</button>` : ''}
+                </td>
+                <td><button class="secondary" style="padding:4px 8px;font-size:12px" data-edit="${esc(w.id)}">Sửa</button></td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table></div>` : '<div class="empty">Chưa có từ chuyên ngành Giày khớp bộ lọc.</div>'}
         </div>
       `;
     } else if (zhTab === 'grammar') {
@@ -189,20 +271,21 @@
     el.innerHTML = `
       <div class="panel">
         <div class="panel-head">
-          <h3>🇨🇳 Chinese Learning Center · HSK</h3>
+          <h3>🇨🇳 Chinese Learning Center · HSK &amp; 繁體 Chuyên ngành</h3>
           <span class="pill sentence">HSK ${p.hskCurrent} → HSK ${p.hskTarget}</span>
         </div>
         <div class="swm-kpi-grid" style="margin-bottom:12px">
-          <div class="swm-kpi tint-1"><div class="swm-kpi-label">🀄 Từ vựng tiếng Trung</div><div class="swm-kpi-val">${zhWords.length}</div></div>
-          <div class="swm-kpi tint-2"><div class="swm-kpi-label">🧩 Ngữ pháp</div><div class="swm-kpi-val">${(data.grammar || []).length}</div></div>
-          <div class="swm-kpi tint-3"><div class="swm-kpi-label">📖🎧 Đọc & Nghe</div><div class="swm-kpi-val">${(data.reading || []).length + (data.listening || []).length}</div></div>
-          <div class="swm-kpi tint-4"><div class="swm-kpi-label">🗣️✍️ Nói & Viết</div><div class="swm-kpi-val">${(data.speaking || []).length + (data.writing || []).length}</div></div>
+          <div class="swm-kpi tint-1"><div class="swm-kpi-label">🀄 Từ vựng HSK (Giản thể)</div><div class="swm-kpi-val">${hskWords.length}</div></div>
+          <div class="swm-kpi tint-2"><div class="swm-kpi-label">👟 Chuyên ngành Giày (繁體)</div><div class="swm-kpi-val">${fwZhWords.length}</div></div>
+          <div class="swm-kpi tint-3"><div class="swm-kpi-label">🧩 Ngữ pháp · Đọc &amp; Nghe</div><div class="swm-kpi-val">${(data.grammar || []).length} · ${(data.reading || []).length + (data.listening || []).length}</div></div>
+          <div class="swm-kpi tint-4"><div class="swm-kpi-label">🗣️✍️ Nói &amp; Viết</div><div class="swm-kpi-val">${(data.speaking || []).length + (data.writing || []).length}</div></div>
         </div>
         <div class="seg">
-          <button type="button" class="${zhTab === 'vocab' ? 'on' : ''}" data-zh-tab="vocab">🀄 Từ vựng HSK</button>
+          <button type="button" class="${zhTab === 'vocab' ? 'on' : ''}" data-zh-tab="vocab">🀄 Từ vựng HSK (${hskWords.length})</button>
+          <button type="button" class="${zhTab === 'footwear_zh' ? 'on' : ''}" data-zh-tab="footwear_zh">👟 Chuyên ngành Giày · 繁體 (${fwZhWords.length})</button>
           <button type="button" class="${zhTab === 'grammar' ? 'on' : ''}" data-zh-tab="grammar">🧩 Ngữ pháp</button>
-          <button type="button" class="${zhTab === 'readlisten' ? 'on' : ''}" data-zh-tab="readlisten">📖🎧 Đọc & Nghe</button>
-          <button type="button" class="${zhTab === 'speakwrite' ? 'on' : ''}" data-zh-tab="speakwrite">🗣️✍️ Nói & Viết</button>
+          <button type="button" class="${zhTab === 'readlisten' ? 'on' : ''}" data-zh-tab="readlisten">📖🎧 Đọc &amp; Nghe</button>
+          <button type="button" class="${zhTab === 'speakwrite' ? 'on' : ''}" data-zh-tab="speakwrite">🗣️✍️ Nói &amp; Viết</button>
           <button type="button" class="${zhTab === 'mistakes' ? 'on' : ''}" data-zh-tab="mistakes">⚠️ Lỗi thường gặp</button>
         </div>
       </div>
@@ -275,6 +358,51 @@
         items.unshift(x); persist(); send(x); zhDlg.close();
         SWM.toast('Đã lưu từ tiếng Trung vào Kho từ vựng ♡', 'ok');
         render();
+      };
+    } else if (act === 'addFwWord') {
+      zhDlg.innerHTML = `
+        <div class="d-head"><h3>👟 Thêm từ Chuyên ngành Giày (繁體 Phồn thể)</h3><button type="button" class="icon" id="zhX">✕</button></div>
+        <div class="grid2">
+          <div class="field"><label>Chữ Phồn thể (繁體中文) *</label><input id="zfwP" placeholder="VD: 鞋頭, 港寶"></div>
+          <div class="field"><label>Pinyin</label><input id="zfwPy" placeholder="VD: xié tóu"></div>
+          <div class="field"><label>Nghĩa tiếng Việt *</label><input id="zfwM" placeholder="VD: Mũi giày"></div>
+          <div class="field"><label>Thuật ngữ Tiếng Anh</label><input id="zfwEn" placeholder="VD: Toe Box / Toe Cap"></div>
+          <div class="field full"><label>Nhóm chuyên ngành</label>
+            <select id="zfwCat">
+              <option value="👟 Cấu trúc Mặt giày">1. Cấu trúc Mặt giày</option>
+              <option value="👟 Cấu trúc Đế & Lót giày">2. Cấu trúc Đế & Lót giày</option>
+              <option value="👟 Phom, Khuôn & Rập">3. Phom, Khuôn & Rập</option>
+              <option value="👟 Vật liệu & Phụ liệu">4. Vật liệu & Phụ liệu</option>
+              <option value="👟 Công đoạn & Máy móc">5. Công đoạn & Máy móc</option>
+              <option value="👟 Lỗi & Ngoại quan">6. Lỗi & Ngoại quan</option>
+            </select>
+          </div>
+          <div class="field full"><label>Ghi chú / Mã sơ đồ (#01..#47)</label><input id="zfwN" placeholder="VD: Sơ đồ #01"></div>
+        </div>
+        <div class="formactions"><button type="button" class="secondary" id="zhC">Hủy</button><button type="button" id="zhSaveFwWord">Lưu từ Phồn thể</button></div>
+      `;
+      zhDlg.showModal();
+      document.getElementById('zhX').onclick = document.getElementById('zhC').onclick = () => zhDlg.close();
+      document.getElementById('zhSaveFwWord').onclick = async () => {
+        const phrase = document.getElementById('zfwP').value.trim();
+        const meaning = document.getElementById('zfwM').value.trim();
+        if (!phrase) return SWM.toast('Hãy nhập chữ Phồn thể.', 'err');
+        const nowIso = new Date().toISOString();
+        const noteTxt = document.getElementById('zfwN').value.trim();
+        const x = {
+          id: 'fw-zh-u-' + Date.now(), lang: 'zh', kind: 'Từ / cụm từ', phrase,
+          pronunciation: document.getElementById('zfwPy').value.trim(),
+          meaning, definition: document.getElementById('zfwEn').value.trim(),
+          level: 'Giày · Chuyên ngành',
+          topic: document.getElementById('zfwCat').value,
+          example: noteTxt ? ('📌 ' + noteTxt) : '',
+          notes: [noteTxt, '#Footwear', '#ChuyenNganh', '#PhanThe'].filter(Boolean).join(' · '),
+          source: 'Chuyên ngành Giày (繁體)', status: meaning ? 'done' : 'pending',
+          createdAt: nowIso, updatedAt: nowIso
+        };
+        items.unshift(x); persist(); send(x); zhDlg.close();
+        SWM.toast('Đã lưu từ Chuyên ngành Giày (繁體) — tách riêng khỏi HSK ♡', 'ok');
+        renderChinese();
       };
     } else if (act === 'addGrammar') {
       zhDlg.innerHTML = `
@@ -375,6 +503,19 @@
   }
 
   document.addEventListener('click', e => {
+    const fw3d = e.target.closest('[data-open-footwear-3d]');
+    if (fw3d) {
+      setView('footwear');
+      if (window.SWM_FOOTWEAR && SWM_FOOTWEAR.openTab) SWM_FOOTWEAR.openTab('3d');
+      return;
+    }
+    const fwPart = e.target.closest('[data-open-footwear-part]');
+    if (fwPart) {
+      const code = fwPart.dataset.openFootwearPart;
+      setView('footwear');
+      if (window.SWM_FOOTWEAR && SWM_FOOTWEAR.focusPart) SWM_FOOTWEAR.focusPart(code);
+      return;
+    }
     const zt = e.target.closest('[data-zh-tab]');
     if (zt) { zhTab = zt.dataset.zhTab; renderChinese(); return; }
     const za = e.target.closest('[data-zh-act]');
@@ -450,6 +591,7 @@
 
   document.addEventListener('change', e => {
     if (e.target.id === 'zhHskSel') { zhHskFilter = e.target.value; renderChinese(); }
+    if (e.target.id === 'zhFwCatSel') { zhFwCatFilter = e.target.value; renderChinese(); }
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'zhSearchQ') {
@@ -457,6 +599,12 @@
       renderChinese();
       const inp = document.getElementById('zhSearchQ');
       if (inp) { inp.focus(); inp.setSelectionRange(zhSearchQ.length, zhSearchQ.length); }
+    }
+    if (e.target.id === 'zhFwSearchQ') {
+      zhFwSearchQ = e.target.value;
+      renderChinese();
+      const inp = document.getElementById('zhFwSearchQ');
+      if (inp) { inp.focus(); inp.setSelectionRange(zhFwSearchQ.length, zhFwSearchQ.length); }
     }
   });
 

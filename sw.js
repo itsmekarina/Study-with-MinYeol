@@ -1,5 +1,5 @@
 /* StudywithMinYeol PWA Service Worker — Safe Static Shell Cache & Versioned Updates */
-const SWM_CACHE = 'sm-v49';
+const SWM_CACHE = 'sm-v51';
 const APP_SHELL = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const APP_SHELL = [
   './js/swm-dashboard.js',
   './js/swm-vocab-fc.js',
   './js/swm-vocab-enrich.js',
+  './js/swm-word-family.js',
   './js/swm-tts.js',
   './js/swm-vocab-hub.js',
   './js/swm-reading-annotations.js',
@@ -30,6 +31,8 @@ const APP_SHELL = [
   './js/swm-ielts-exercises.js',
   './js/swm-ielts-practice.js',
   './js/swm-centers.js',
+  './js/swm-footwear-data.js',
+  './js/swm-footwear.js',
   './js/swm-dictation.js',
   './js/swm-notebook.js',
   './js/swm-blog.js',
@@ -47,6 +50,9 @@ const APP_SHELL = [
   './images/blog-adv-disadv-clock.svg',
   './images/blog-task1-co2.svg',
   './images/blog-task1-islands.svg',
+  './images/footwear-diagram-1.png',
+  './images/footwear-diagram-2.png',
+  './images/footwear-diagram-3.png',
   './js/swm-ielts-tracker.js',
   './js/swm-journal-analytics.js',
   './js/swm-firebase-config.js',

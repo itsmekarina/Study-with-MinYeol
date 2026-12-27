@@ -14,13 +14,14 @@
       title: 'LANGUAGE LEARNING',
       items: [
         { view: 'library',   label: 'Kho từ vựng',           icon: 'vocab' },
+        { view: 'footwear',  label: 'Giày & 3D Giày',        icon: 'compass' },
+        { view: 'chinese',   label: 'Chinese · HSK & 繁體',  icon: 'languages' },
         { view: 'samples',   label: 'Kho Bài Mẫu (Samples)', icon: 'journal' },
         { view: 'reading',   label: 'IELTS',                 icon: 'grad', pmode: 'exercises' },
         { view: 'review',    label: 'Flashcard',             icon: 'layers', badgeId: 'dueBadge' },
-        { view: 'dictation', label: 'YouTube Dictation',icon: 'headphones' },
-        { view: 'tracker',   label: 'IELTS Tracker',  icon: 'chart' },
-        { view: 'chinese',   label: 'Chinese · HSK',  icon: 'languages' },
-        { view: 'languages', label: 'Ngôn ngữ khác',  icon: 'globe' }
+        { view: 'dictation', label: 'YouTube Dictation',     icon: 'headphones' },
+        { view: 'tracker',   label: 'IELTS Tracker',         icon: 'chart' },
+        { view: 'languages', label: 'Ngôn ngữ khác',         icon: 'globe' }
       ]
     },
     {
@@ -43,13 +44,13 @@
 
   const ALL_VIEWS = [
     'home', 'blog', 'notebook', 'samples', 'planner', 'journal', 'library', 'reading', 'review', 'dictation', 'tracker', 'lessons',
-    'chinese', 'languages', 'statistics', 'balance', 'quick',
+    'chinese', 'footwear', 'languages', 'statistics', 'balance', 'quick',
     'inbox', 'explore', 'capture', 'reader', 'settings', 'edit'
   ];
 
   // Ensure all new section containers exist inside <main>
   const foot = document.querySelector('main .foot');
-  const newViewIds = ['blog', 'notebook', 'samples', 'planner', 'reading', 'dictation', 'tracker', 'chinese', 'languages', 'journal', 'statistics', 'balance'];
+  const newViewIds = ['blog', 'notebook', 'samples', 'planner', 'reading', 'dictation', 'tracker', 'chinese', 'footwear', 'languages', 'journal', 'statistics', 'balance'];
   newViewIds.forEach(v => {
     if (!document.getElementById(v + 'View')) {
       const sec = document.createElement('section');
@@ -190,7 +191,8 @@
         { view: 'samples',   label: 'Kho Bài Mẫu (Samples)', icon: 'journal' },
         { view: 'notebook',  label: 'Knowledge Base',        icon: 'vocab' },
         { view: 'review',    label: 'Flashcards',          icon: 'layers' },
-        { view: 'chinese',   label: 'Chinese HSK',         icon: 'languages' },
+        { view: 'chinese',   label: 'Chinese (HSK & 繁體 Giày)', icon: 'languages' },
+        { view: 'footwear',  label: '👟 Chuyên ngành Giày & 3D',   icon: 'compass' },
         { view: 'explore',   label: 'Khám phá',            icon: 'compass' }
       ]
     },
