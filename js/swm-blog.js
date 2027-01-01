@@ -97,7 +97,7 @@
   const ALLOWED_TAGS = new Set([
     'P','BR','H1','H2','H3','H4','STRONG','B','EM','I','U','S','DEL','MARK',
     'UL','OL','LI','BLOCKQUOTE','TABLE','THEAD','TBODY','TR','TH','TD',
-    'IMG','A','DIV','SPAN','HR','CODE','PRE'
+    'IMG','A','DIV','SPAN','HR','CODE','PRE','DETAILS','SUMMARY'
   ]);
   const BLOCKED_TAGS = new Set(['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','LINK','META','FORM','INPUT','TEXTAREA','SELECT','SVG','MATH']);
 
@@ -137,12 +137,12 @@
           return;
         }
         if (name === 'class') {
-          const safeCls = val.split(/\s+/).filter(c => /^(swm-bblk|swm-art|swm-smp|swm-tpl|swm-hl|has-vi)/.test(c)).join(' ');
+          const safeCls = val.split(/\s+/).filter(c => /^(swm-bblk|swm-art|swm-smp|swm-tpl|swm-hl|swm-ul|swm-acc|swm-note|swm-sum|swm-grid|swm-chip|swm-badge|has-vi)/.test(c)).join(' ');
           if (safeCls) node.setAttribute('class', safeCls);
           else node.removeAttribute('class');
           return;
         }
-        if (name === 'data-btype' || name === 'data-brole' || name === 'alt' || name === 'colspan' || name === 'rowspan') return;
+        if (name === 'open' || name === 'data-btype' || name === 'data-brole' || name === 'alt' || name === 'colspan' || name === 'rowspan') return;
         node.removeAttribute(attr.name);
       });
 
